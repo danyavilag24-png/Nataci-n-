@@ -1,0 +1,6 @@
+{
+  "name": "SwimControl - Sistema de Competencias de Natación, Chequeo de Alberca e Inventario",
+  "description": "Sistema web profesional para administrar competencias de natación de dos días con 6 carriles, series y GITs intercalados, 6 cronos, pase de lista, chequeo técnico de alberca e inventario.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
