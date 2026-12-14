@@ -25,9 +25,10 @@ import {
 interface AnnouncerViewProps {
   gits: GIT[];
   onSaveOfficialTime?: (gitId: string, lane: number, time: string, isNS: boolean) => void;
+  activeMeetGitId?: string;
 }
 
-export const AnnouncerView: React.FC<AnnouncerViewProps> = ({ gits, onSaveOfficialTime }) => {
+export const AnnouncerView: React.FC<AnnouncerViewProps> = ({ gits, onSaveOfficialTime, activeMeetGitId }) => {
   const [currentGitIndex, setCurrentGitIndex] = useState(0);
   const [activeTabMode, setActiveTabMode] = useState<'bloques' | 'podio'>('bloques');
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -40,8 +41,18 @@ export const AnnouncerView: React.FC<AnnouncerViewProps> = ({ gits, onSaveOffici
   const [voicePitch, setVoicePitch] = useState<number>(1.0); // Natural pitch
   const [showVoiceSettings, setShowVoiceSettings] = useState<boolean>(false);
 
-  const activeGit = gits[currentGitIndex] || gits[0];
-  const nextGit = gits[currentGitIndex + 1];
+  const activeMeetIdx = activeMeetGitId ? gits.findIndex((g) => g.id === activeMeetGitId) : -1;
+
+  // Keep announcer automatically aligned whenever global activeMeetGitId advances
+  useEffect(() => {
+    if (activeMeetIdx >= 0) {
+      setCurrentGitIndex(activeMeetIdx);
+    }
+  }, [activeMeetGitId, activeMeetIdx]);
+
+  const safeIndex = Math.min(Math.max(0, currentGitIndex), Math.max(0, gits.length - 1));
+  const activeGit = gits[safeIndex] || gits[0];
+  const nextGit = gits[safeIndex + 1];
 
   // Load natural voices and listen for dynamic voice loading
   useEffect(() => {
@@ -307,9 +318,19 @@ export const AnnouncerView: React.FC<AnnouncerViewProps> = ({ gits, onSaveOffici
 
           {/* Quick Heat Nav & GIT Picker */}
           <div className="flex flex-wrap items-center gap-2">
+            {activeMeetIdx >= 0 && safeIndex !== activeMeetIdx && (
+              <button
+                type="button"
+                onClick={() => setCurrentGitIndex(activeMeetIdx)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 font-black text-xs text-slate-950 shadow-sm transition cursor-pointer"
+              >
+                Ir a En Curso ({gits[activeMeetIdx]?.gitName})
+              </button>
+            )}
+
             <button
-              onClick={() => setCurrentGitIndex(Math.max(0, currentGitIndex - 1))}
-              disabled={currentGitIndex === 0}
+              onClick={() => setCurrentGitIndex(Math.max(0, safeIndex - 1))}
+              disabled={safeIndex === 0}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 font-bold text-xs text-slate-200 border border-slate-700 transition cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" /> Anterior
@@ -317,20 +338,20 @@ export const AnnouncerView: React.FC<AnnouncerViewProps> = ({ gits, onSaveOffici
 
             {/* Direct GIT Dropdown Selector */}
             <select
-              value={currentGitIndex}
+              value={safeIndex}
               onChange={(e) => setCurrentGitIndex(Number(e.target.value))}
               className="px-3 py-2 rounded-xl bg-slate-950 border border-purple-600/50 text-cyan-300 font-mono font-bold text-xs focus:ring-2 focus:ring-purple-500 cursor-pointer"
             >
               {gits.map((g, idx) => (
                 <option key={g.id} value={idx}>
-                  {g.gitName}: {g.styleName} ({g.gender.slice(0, 3)} - D{g.day})
+                  {g.gitName}{g.id === activeMeetGitId ? ' ★ EN CURSO' : ''}: {g.styleName} ({g.gender.slice(0, 3)} - D{g.day})
                 </option>
               ))}
             </select>
 
             <button
-              onClick={() => setCurrentGitIndex(Math.min(gits.length - 1, currentGitIndex + 1))}
-              disabled={currentGitIndex >= gits.length - 1}
+              onClick={() => setCurrentGitIndex(Math.min(gits.length - 1, safeIndex + 1))}
+              disabled={safeIndex >= gits.length - 1}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-30 font-bold text-xs text-white shadow-lg shadow-purple-600/30 transition cursor-pointer"
             >
               Siguiente <ChevronRight className="w-4 h-4" />

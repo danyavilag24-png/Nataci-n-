@@ -11,6 +11,8 @@ import {
   FileCheck,
   Edit2
 } from 'lucide-react';
+import { FizzyDownloadButton } from './AnimatedButtons';
+import { downloadPoolCertificatePdf } from '../utils/pdfGenerator';
 
 interface PoolInspectionViewProps {
   inspection: PoolInspectionReport;
@@ -111,13 +113,11 @@ export const PoolInspectionView: React.FC<PoolInspectionViewProps> = ({
               <CheckCircle2 className="w-4 h-4" />
               {inspection.competitionReady ? 'ALBERCA APTA PARA COMPETENCIA' : 'REQUIERE AJUSTES TÉCNICOS'}
             </div>
-            <button
-              onClick={() => window.print()}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
-              title="Imprimir Certificado de Chequeo"
-            >
-              <Printer className="w-4 h-4" />
-            </button>
+            <FizzyDownloadButton
+              label="Descargar Certificado"
+              onDownload={() => downloadPoolCertificatePdf(inspection)}
+              icon={<Printer className="w-4 h-4 shrink-0 text-sky-400" />}
+            />
           </div>
         </div>
       </div>
@@ -137,7 +137,7 @@ export const PoolInspectionView: React.FC<PoolInspectionViewProps> = ({
                 disabled={!canEdit}
                 value={inspection.waterTemp}
                 onChange={(e) => handleUpdateChemical('waterTemp', e.target.value)}
-                className="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xl font-black text-amber-400 w-28 font-mono focus:outline-none focus:border-cyan-500"
+                className="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xl font-black text-amber-400 w-32 font-mono focus:outline-none focus:border-cyan-500"
               />
               <span className="text-[11px] text-slate-400">Norma: 25-28 °C</span>
             </div>
@@ -183,7 +183,7 @@ export const PoolInspectionView: React.FC<PoolInspectionViewProps> = ({
                 disabled={!canEdit}
                 value={inspection.chlorinePpm}
                 onChange={(e) => handleUpdateChemical('chlorinePpm', e.target.value)}
-                className="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xl font-black text-emerald-400 w-28 font-mono focus:outline-none focus:border-cyan-500"
+                className="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xl font-black text-emerald-400 w-36 font-mono focus:outline-none focus:border-cyan-500"
               />
               <span className="text-[11px] text-slate-400">Norma: 1.2-2.5 ppm</span>
             </div>

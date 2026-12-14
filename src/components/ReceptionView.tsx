@@ -30,6 +30,8 @@ import {
 import { formatTimeInput } from '../utils/swimMeetEngine';
 import { HistoricalSwimmerRecord } from '../types/swimControl';
 import { findMatchingHistoricalAthlete } from '../utils/historicalTimesStore';
+import { FizzyDownloadButton } from './AnimatedButtons';
+import { downloadCredentialPdf } from '../utils/pdfGenerator';
 
 interface ReceptionViewProps {
   records: ReceptionRecord[];
@@ -1070,13 +1072,16 @@ export const ReceptionView: React.FC<ReceptionViewProps> = ({
               >
                 Cerrar
               </button>
-              <button
-                onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-cyan-600/30 flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                Imprimir Credencial
-              </button>
+              <FizzyDownloadButton
+                label="Descargar Credencial"
+                onDownload={() =>
+                  downloadCredentialPdf(
+                    credentialRecord,
+                    swimmers.find((s) => s.id === credentialRecord.swimmerId)
+                  )
+                }
+                icon={<Printer className="w-4 h-4 shrink-0 text-cyan-400" />}
+              />
             </div>
           </div>
         </div>

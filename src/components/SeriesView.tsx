@@ -1,14 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { GIT, GitLaneAssignment, Swimmer } from '../types/swimControl';
+import {
+  LiveLaneChangeNotice,
+  findFirstFreeLane,
+  getOrderedGits,
+} from '../utils/gitSequenceRules';
 import { 
   Layers, 
   Sparkles, 
   RefreshCw, 
   Calendar, 
   ArrowRightLeft, 
-  Award, 
   CheckCircle2,
-  AlertTriangle
+  Trash2,
+  Radio,
+  X
 } from 'lucide-react';
 
 interface SeriesViewProps {
@@ -17,6 +23,10 @@ interface SeriesViewProps {
   onToggleSpecialInterleaved: (enabled: boolean) => void;
   onRegenerateGits: () => void;
   onMoveSwimmer: (swimmerId: string, sourceGitId: string, targetGitId: string, targetLane: number) => void;
+  onConsolidateGit?: (sourceGitId: string, targetGitId: string) => void;
+  activeMeetGitId?: string;
+  liveLaneChange?: LiveLaneChangeNotice | null;
+  onDismissLiveLaneChange?: () => void;
   canEdit: boolean;
   swimmers: Swimmer[];
 }
@@ -27,8 +37,13 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
   onToggleSpecialInterleaved,
   onRegenerateGits,
   onMoveSwimmer,
+  onConsolidateGit,
+  activeMeetGitId,
+  liveLaneChange,
+  onDismissLiveLaneChange,
   canEdit,
 }) => {
+  const orderedGits = useMemo(() => getOrderedGits(gits), [gits]);
   const [selectedDay, setSelectedDay] = useState<1 | 2>(1);
   const [selectedStyleFilter, setSelectedStyleFilter] = useState<string>('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
@@ -42,8 +57,8 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
   const [targetGitId, setTargetGitId] = useState('');
   const [targetLane, setTargetLane] = useState(1);
 
-  // Filter GITs by Day, Style, and Category
-  const filteredGits = gits.filter((g) => {
+  // Filter GITs by Day, Style, and Category (strict sequential order)
+  const filteredGits = orderedGits.filter((g) => {
     if (g.day !== selectedDay) return false;
     if (selectedStyleFilter !== 'all' && !g.styleName.toLowerCase().includes(selectedStyleFilter.toLowerCase())) {
       return false;
@@ -58,7 +73,7 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
   });
 
   // Unique styles and categories for filter
-  const dayGits = gits.filter((g) => g.day === selectedDay);
+  const dayGits = orderedGits.filter((g) => g.day === selectedDay);
   const availableStyles = Array.from(new Set(dayGits.map((g) => g.styleName)));
   const availableCategories = Array.from(new Set(dayGits.map((g) => g.categoryName || g.ageRange).filter(Boolean)));
 
@@ -69,15 +84,46 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
       sourceGitId: gitId,
       currentLane: swimmer.lane,
     });
-    // Set default target to next or same GIT
     setTargetGitId(gitId);
     setTargetLane(swimmer.lane);
   };
 
+  const handleChangeTargetGit = (nextGitId: string) => {
+    setTargetGitId(nextGitId);
+    const nextGit = orderedGits.find((g) => g.id === nextGitId);
+    if (nextGit && moveModal && nextGitId !== moveModal.sourceGitId) {
+      const freeLane = findFirstFreeLane(nextGit);
+      if (freeLane !== null) setTargetLane(freeLane);
+    }
+  };
+
+  const selectedTargetGit = orderedGits.find((g) => g.id === targetGitId);
+  const isTargetFull = Boolean(
+    moveModal &&
+      selectedTargetGit &&
+      selectedTargetGit.id !== moveModal.sourceGitId &&
+      selectedTargetGit.lanes.length >= 6
+  );
+
   const handleExecuteMove = () => {
-    if (!moveModal || !targetGitId) return;
+    if (!moveModal || !targetGitId || isTargetFull) return;
     onMoveSwimmer(moveModal.swimmerId, moveModal.sourceGitId, targetGitId, Number(targetLane));
     setMoveModal(null);
+  };
+
+  // Finds best earlier GIT on the same day with free lanes to consolidate & delete a heat (e.g. GIT 10 -> GIT 9)
+  const findConsolidationTarget = (git: GIT): GIT | undefined => {
+    const earlierSameDay = orderedGits
+      .filter((cand) => cand.day === git.day && cand.gitNumber < git.gitNumber && cand.lanes.length < 6)
+      .sort((a, b) => b.gitNumber - a.gitNumber);
+
+    const sameStyle = earlierSameDay.find((cand) => cand.styleName === git.styleName);
+    if (sameStyle) return sameStyle;
+
+    const immediatePrev = earlierSameDay.find(
+      (cand) => cand.gitNumber === git.gitNumber - 1 && git.lanes.length <= 6 - cand.lanes.length
+    );
+    return immediatePrev;
   };
 
   return (
@@ -217,13 +263,45 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
         </div>
       )}
 
+      {/* Live Update Confirmation Banner (Synced to Cronos) */}
+      {liveLaneChange && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-emerald-950/75 border border-emerald-600/70 text-emerald-200 text-xs flex items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>
+              <strong className="text-emerald-100">Cambio sincronizado con Cronómetros:</strong>{' '}
+              {liveLaneChange.message}
+            </span>
+          </div>
+          {onDismissLiveLaneChange && (
+            <button
+              type="button"
+              onClick={onDismissLiveLaneChange}
+              aria-label="Cerrar notificación de cambio"
+              className="p-1 text-emerald-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* GITs Cards List */}
       <div className="space-y-6">
-        {filteredGits.map((git, gitIndex) => (
+        {filteredGits.map((git) => {
+          const isCurrentActiveGit = activeMeetGitId === git.id;
+          const mergeTarget = canEdit && onConsolidateGit ? findConsolidationTarget(git) : undefined;
+
+          return (
           <div
             key={git.id}
             className={`border rounded-2xl overflow-hidden shadow-sm transition ${
-              git.isSpecial
+              isCurrentActiveGit
+                ? 'bg-slate-900 border-cyan-500/80 ring-1 ring-cyan-500/40'
+                : git.isSpecial
                 ? 'bg-amber-950/20 border-amber-800/80'
                 : 'bg-slate-900 border-slate-800'
             }`}
@@ -244,6 +322,11 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                     <h3 className="font-extrabold text-sm sm:text-base text-white">
                       {git.styleName}
                     </h3>
+                    {isCurrentActiveGit && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500 text-slate-950 uppercase">
+                        <Radio className="w-3 h-3" /> En Curso
+                      </span>
+                    )}
                     {git.isSpecial && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-900/80 text-amber-300 border border-amber-700">
                         KIT ESPECIAL
@@ -265,7 +348,18 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {mergeTarget && onConsolidateGit && (
+                  <button
+                    type="button"
+                    onClick={() => onConsolidateGit(git.id, mergeTarget.id)}
+                    title={`Mueve los nadadores de ${git.gitName} a los carriles libres de ${mergeTarget.gitName} y elimina ${git.gitName} si queda vacío`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/50 text-[11px] font-bold transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar y Acomodar en {mergeTarget.gitName}</span>
+                  </button>
+                )}
                 <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
                   {git.lanes.length} / 6 Carriles Asignados
                 </span>
@@ -347,7 +441,8 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
 
         {filteredGits.length === 0 && (
           <div className="text-center py-14 bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 max-w-xl mx-auto space-y-3">
@@ -384,16 +479,20 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                 <label className="block text-slate-300 font-semibold mb-1">GIT de Destino</label>
                 <select
                   value={targetGitId}
-                  onChange={(e) => setTargetGitId(e.target.value)}
+                  onChange={(e) => handleChangeTargetGit(e.target.value)}
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
                 >
-                  {gits
+                  {orderedGits
                     .filter((g) => g.day === selectedDay)
-                    .map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.gitName} - {g.styleName} ({g.lanes.length}/6 carriles)
-                      </option>
-                    ))}
+                    .map((g) => {
+                      const isSame = g.id === moveModal.sourceGitId;
+                      const freeCount = 6 - g.lanes.length;
+                      return (
+                        <option key={g.id} value={g.id}>
+                          {g.gitName} - {g.styleName} ({g.lanes.length}/6{!isSame ? (freeCount > 0 ? ` · ${freeCount} libre(s)` : ' · LLENO') : ' · Actual'})
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
 
@@ -404,27 +503,48 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                   onChange={(e) => setTargetLane(Number(e.target.value))}
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
                 >
-                  {[1, 2, 3, 4, 5, 6].map((l) => (
-                    <option key={l} value={l}>
-                      Carril {l}
-                    </option>
-                  ))}
+                  {[1, 2, 3, 4, 5, 6].map((l) => {
+                    const occ = selectedTargetGit?.lanes.find((entry) => entry.lane === l);
+                    const isSelf = occ?.swimmerId === moveModal.swimmerId;
+                    const suffix = isSelf
+                      ? ' (Actual)'
+                      : occ
+                      ? selectedTargetGit?.id === moveModal.sourceGitId
+                        ? ` (Intercambiar con ${occ.swimmerName.split(' ')[0]})`
+                        : ` (Ocupado por ${occ.swimmerName.split(' ')[0]})`
+                      : ' (Libre)';
+                    return (
+                      <option key={l} value={l}>
+                        Carril {l}{suffix}
+                      </option>
+                    );
+                  })}
                 </select>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Si el GIT de origen queda vacío, se eliminará y renumerará automáticamente y el cronómetro destino quedará listo para guardar tiempo.
+                </p>
               </div>
+
+              {isTargetFull && (
+                <p className="text-xs font-semibold text-amber-300 bg-amber-950/70 border border-amber-700 rounded-lg p-2.5">
+                  {selectedTargetGit?.gitName} ya tiene los 6 carriles ocupados. Selecciona otro GIT con carriles libres.
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
               <button
                 type="button"
                 onClick={() => setMoveModal(null)}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs"
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleExecuteMove}
-                className="px-5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shadow-md"
+                disabled={isTargetFull}
+                className="px-5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-bold text-xs shadow-md cursor-pointer disabled:cursor-not-allowed"
               >
                 Confirmar Reubicación
               </button>

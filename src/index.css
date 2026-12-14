@@ -1,7 +1,17 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 :root {
   color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
@@ -9,6 +19,555 @@ body {
   padding: 0;
   background-color: #020617;
   color: #f8fafc;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-sans);
   min-height: 100vh;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+}
+
+/* ========================================================================= */
+/* LIGHT MODE ("MODO BLANCO") — CRISP HIGH-CONTRAST THEME REMAP              */
+/* ========================================================================= */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Neutral surface & ink inversion */
+  --color-slate-950: #f1f5f9;
+  --color-slate-900: #ffffff;
+  --color-slate-800: #e2e8f0;
+  --color-slate-700: #cbd5e1;
+  --color-slate-600: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-400: #475569;
+  --color-slate-300: #334155;
+  --color-slate-200: #1e293b;
+  --color-slate-100: #0f172a;
+  --color-slate-50: #020617;
+
+  /* Crisp AA-contrast light surfaces & dark inks for semantic accents */
+  --color-cyan-950: #ecfeff;
+  --color-cyan-900: #cffafe;
+  --color-cyan-400: #0284c7;
+  --color-cyan-300: #0369a1;
+  --color-cyan-200: #075985;
+
+  --color-sky-950: #f0f9ff;
+  --color-sky-900: #e0f2fe;
+  --color-sky-400: #0284c7;
+  --color-sky-300: #0369a1;
+  --color-sky-200: #075985;
+
+  /* Keep blue-900/blue-800 strong royal blue for Profesores distinction */
+  --color-blue-950: #eff6ff;
+  --color-blue-900: #1e3a8a;
+  --color-blue-800: #1d4ed8;
+  --color-blue-400: #2563eb;
+  --color-blue-300: #1d4ed8;
+  --color-blue-200: #1e40af;
+
+  --color-emerald-950: #ecfdf5;
+  --color-emerald-900: #d1fae5;
+  --color-emerald-400: #059669;
+  --color-emerald-300: #047857;
+  --color-emerald-200: #065f46;
+
+  --color-amber-950: #fffbeb;
+  --color-amber-900: #fef3c7;
+  --color-amber-400: #d97706;
+  --color-amber-300: #b45309;
+  --color-amber-200: #92400e;
+
+  --color-rose-950: #fff1f2;
+  --color-rose-900: #ffe4e6;
+  --color-rose-400: #e11d48;
+  --color-rose-300: #be123c;
+  --color-rose-200: #9f1239;
+
+  --color-indigo-950: #eef2ff;
+  --color-indigo-900: #e0e7ff;
+  --color-indigo-400: #4f46e5;
+  --color-indigo-300: #4338ca;
+
+  --color-purple-950: #faf5ff;
+  --color-purple-900: #f3e8ff;
+  --color-purple-400: #9333ea;
+  --color-purple-300: #7e22ce;
+}
+
+:root[data-theme="light"] body {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+/* Invert default text-white on light cards/headings to deep slate ink... */
+:root[data-theme="light"] .text-white {
+  color: #0f172a;
+}
+
+/* ...while preserving crisp pure white text on all solid accent buttons, saturated solid gradients, and professor badges */
+:root[data-theme="light"] :is(
+  .from-blue-600,
+  .from-blue-700,
+  .from-cyan-500,
+  .from-cyan-600,
+  .from-sky-500,
+  .from-sky-600,
+  .from-emerald-500,
+  .from-emerald-600,
+  .from-indigo-600,
+  .from-amber-600,
+  .from-rose-600,
+  .bg-blue-600,
+  .bg-blue-700,
+  .bg-blue-800,
+  .bg-blue-900,
+  .bg-cyan-600,
+  .bg-cyan-500,
+  .bg-sky-600,
+  .bg-sky-500,
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-amber-600,
+  .bg-amber-500,
+  .bg-rose-600,
+  .bg-rose-500,
+  .bg-red-600,
+  .bg-indigo-600,
+  .bg-purple-600,
+  .bg-teal-600,
+  .keep-white
+) {
+  color: #ffffff;
+}
+
+:root[data-theme="light"] :is(
+  .from-blue-600,
+  .from-blue-700,
+  .from-cyan-500,
+  .from-cyan-600,
+  .from-sky-500,
+  .from-sky-600,
+  .from-emerald-500,
+  .from-emerald-600,
+  .from-indigo-600,
+  .from-amber-600,
+  .from-rose-600,
+  .bg-blue-600,
+  .bg-blue-700,
+  .bg-blue-800,
+  .bg-blue-900,
+  .bg-cyan-600,
+  .bg-cyan-500,
+  .bg-sky-600,
+  .bg-sky-500,
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-amber-600,
+  .bg-amber-500,
+  .bg-rose-600,
+  .bg-rose-500,
+  .bg-red-600,
+  .bg-indigo-600,
+  .bg-purple-600,
+  .bg-teal-600,
+  .keep-white
+) .text-white {
+  color: #ffffff;
+}
+
+/* Soften dark shadows in light mode for an airy, refined look */
+:root[data-theme="light"] .shadow-black\/50,
+:root[data-theme="light"] .shadow-black\/70,
+:root[data-theme="light"] .shadow-2xl {
+  --tw-shadow-color: rgba(15, 23, 42, 0.12);
+}
+
+/* Ensure subtle white-hover states work visibly on white pills in light mode */
+:root[data-theme="light"] .hover\:bg-white\/10:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+}
+:root[data-theme="light"] .hover\:text-white:hover {
+  color: #0f172a;
+}
+:root[data-theme="light"] :is(.from-blue-600, .from-cyan-600, .bg-blue-600, .bg-cyan-600, .bg-sky-600, .bg-emerald-600, .bg-rose-600).hover\:text-white:hover {
+  color: #ffffff;
+}
+
+/* Keep professor translucent highlight crisp in light mode */
+:root[data-theme="light"] .bg-\[\#1e3a8a\]\/40 {
+  background-color: rgba(30, 58, 138, 0.12);
+}
+
+/* ========================================================================= */
+/* BOTÓN #5 BLOBS — LIQUID GOOEY BLOB HOVER ANIMATION                        */
+/* ========================================================================= */
+.blob-btn {
+  --blob-accent: #0284c7;
+  --blob-accent-2: #2563eb;
+  --blob-surface: #ffffff;
+  --blob-text-idle: #ffffff;
+  --blob-text-hover: #0369a1;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--blob-accent);
+  background: linear-gradient(90deg, var(--blob-accent-2), var(--blob-accent));
+  color: var(--blob-text-idle);
+  cursor: pointer;
+  outline: none;
+  transition: color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.45s ease,
+              box-shadow 0.35s ease,
+              transform 0.2s ease;
+  isolation: isolate;
+}
+
+.blob-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.blob-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.blob-btn__content {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.blob-btn__inner {
+  position: absolute;
+  inset: -1px;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.blob-btn__blobs {
+  position: relative;
+  display: block;
+  height: 100%;
+  filter: url(#swim-goo);
+}
+
+.blob-btn__blob {
+  position: absolute;
+  top: 2px;
+  width: 30%;
+  height: 100%;
+  background: var(--blob-surface);
+  border-radius: 100%;
+  transform: translate3d(0, 155%, 0) scale(1.45);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.blob-btn__blob:nth-child(1) {
+  left: -2%;
+  transition-delay: 0s;
+}
+.blob-btn__blob:nth-child(2) {
+  left: 24%;
+  transition-delay: 0.08s;
+}
+.blob-btn__blob:nth-child(3) {
+  left: 50%;
+  transition-delay: 0.16s;
+}
+.blob-btn__blob:nth-child(4) {
+  left: 74%;
+  transition-delay: 0.24s;
+}
+
+.blob-btn:hover:not(:disabled),
+.blob-btn:focus-visible:not(:disabled) {
+  color: var(--blob-text-hover);
+  box-shadow: 0 10px 30px -8px rgba(14, 165, 233, 0.45);
+}
+
+.blob-btn:hover:not(:disabled) .blob-btn__blob,
+.blob-btn:focus-visible:not(:disabled) .blob-btn__blob {
+  transform: translate3d(0, 0, 0) scale(1.45);
+}
+
+/* Variant: Primary (Solid vibrant blue -> liquid white blobs rise on hover, exact Video #1 style) */
+.blob-btn--primary {
+  --blob-accent: #0ea5e9;
+  --blob-accent-2: #2563eb;
+  --blob-surface: #ffffff;
+  --blob-text-idle: #ffffff;
+  --blob-text-hover: #0369a1;
+}
+
+/* Variant: Cyan (SwimControl cyan action button -> liquid white blobs rise on hover) */
+.blob-btn--cyan {
+  --blob-accent: #06b6d4;
+  --blob-accent-2: #0891b2;
+  --blob-surface: #ffffff;
+  --blob-text-idle: #ffffff;
+  --blob-text-hover: #0e7490;
+}
+
+/* Variant: Outline (Clean bordered button -> vibrant blue liquid blobs rise on hover) */
+.blob-btn--outline {
+  --blob-accent: #38bdf8;
+  --blob-accent-2: #0284c7;
+  --blob-surface: #0284c7;
+  --blob-text-idle: #e2e8f0;
+  --blob-text-hover: #ffffff;
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+:root[data-theme="light"] .blob-btn--outline {
+  --blob-text-idle: #0f172a;
+  --blob-text-hover: #ffffff;
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+:root[data-theme="light"] .blob-btn--primary,
+:root[data-theme="light"] .blob-btn--cyan {
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .blob-btn--primary:hover:not(:disabled),
+:root[data-theme="light"] .blob-btn--primary:focus-visible:not(:disabled) {
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .blob-btn--cyan:hover:not(:disabled),
+:root[data-theme="light"] .blob-btn--cyan:focus-visible:not(:disabled) {
+  color: #0e7490;
+}
+
+/* Preserve real ink-on-white-paper colors for printable report previews in Light Mode */
+:root[data-theme="light"] .print-paper-sheet {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  --color-slate-950: #020617;
+  --color-slate-900: #0f172a;
+  --color-slate-800: #1e293b;
+  --color-slate-700: #334155;
+  --color-slate-600: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-400: #94a3b8;
+  --color-slate-300: #cbd5e1;
+  --color-slate-200: #e2e8f0;
+  --color-slate-100: #f1f5f9;
+  --color-slate-50: #f8fafc;
+  --color-blue-950: #172554;
+  --color-blue-900: #1e3a8a;
+  --color-white: #ffffff;
+}
+
+:root[data-theme="light"] .print-paper-sheet .text-white {
+  color: #ffffff !important;
+}
+
+/* ========================================================================= */
+/* BOTÓN #9 EFERVESCENTE CSS — FIZZY MORPHING DOWNLOAD BUTTON                */
+/* ========================================================================= */
+.fizzy-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 196px;
+  min-height: 68px;
+  position: relative;
+}
+
+.fizzy-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 0.875rem;
+  cursor: pointer;
+  overflow: visible;
+  transition: width 0.42s cubic-bezier(0.34, 1.45, 0.64, 1),
+              height 0.42s cubic-bezier(0.34, 1.45, 0.64, 1),
+              border-radius 0.42s cubic-bezier(0.34, 1.45, 0.64, 1),
+              border-color 0.35s ease,
+              background-color 0.35s ease,
+              box-shadow 0.35s ease;
+}
+
+:root[data-theme="light"] .fizzy-btn {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #0284c7;
+}
+
+.fizzy-btn--idle {
+  min-width: 196px;
+  height: 46px;
+  padding: 0 1.25rem;
+  border-radius: 12px;
+}
+
+.fizzy-btn--idle:hover:not(:disabled) {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.14);
+  box-shadow: 0 0 24px -4px rgba(14, 165, 233, 0.45);
+}
+
+:root[data-theme="light"] .fizzy-btn--idle:hover:not(:disabled) {
+  background: #f0f9ff;
+  box-shadow: 0 8px 22px -6px rgba(2, 132, 199, 0.3);
+}
+
+/* Phase 2: Morph into sleek vertical effervescent capsule */
+.fizzy-btn--downloading {
+  width: 48px;
+  min-width: 48px;
+  height: 66px;
+  padding: 0;
+  border-radius: 9999px;
+  border-color: #38bdf8;
+  background: rgba(3, 105, 161, 0.25);
+  box-shadow: 0 0 28px rgba(56, 189, 248, 0.55);
+}
+
+:root[data-theme="light"] .fizzy-btn--downloading {
+  background: #e0f2fe;
+  border-color: #0284c7;
+}
+
+/* Phase 3: Morph into crisp emerald confirmation circle */
+.fizzy-btn--done {
+  width: 50px;
+  min-width: 50px;
+  height: 50px;
+  padding: 0;
+  border-radius: 9999px;
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.2);
+  box-shadow: 0 0 26px rgba(16, 185, 129, 0.55);
+}
+
+:root[data-theme="light"] .fizzy-btn--done {
+  background: #ecfdf5;
+  border-color: #059669;
+}
+
+.fizzy-btn__idle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  white-space: nowrap;
+}
+
+.fizzy-btn__progress,
+.fizzy-btn__done {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.fizzy-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  border-top-color: #38bdf8;
+  border-right-color: #06b6d4;
+  animation: fizzySpin 0.85s linear infinite;
+}
+
+.fizzy-arrow-drop {
+  animation: fizzyArrowDrop 0.65s ease-in-out infinite;
+}
+
+.fizzy-check-pop {
+  animation: fizzyCheckPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.fizzy-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.fizzy-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.3);
+  animation: fizzyBurst var(--dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) infinite;
+}
+
+.fizzy-btn--done .fizzy-particle {
+  animation-iteration-count: 1;
+}
+
+@keyframes fizzySpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fizzyArrowDrop {
+  0%, 100% {
+    transform: translateY(-4px);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translateY(5px);
+    opacity: 1;
+  }
+}
+
+@keyframes fizzyCheckPop {
+  0% {
+    transform: scale(0.2) rotate(-20deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.18) rotate(4deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes fizzyBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px))) scale(1.1);
+  }
+}
+

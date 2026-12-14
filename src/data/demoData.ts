@@ -14,6 +14,7 @@ import {
 } from '../types/swimControl';
 
 export const INITIAL_CONFIG: CompetitionConfig = {
+  brandName: 'SWIMCONTROL',
   name: 'Copa SwimControl Natación Máster y Juvenil 2026',
   day1Date: '2026-11-14',
   day2Date: '2026-11-15',
@@ -28,17 +29,18 @@ export const INITIAL_CONFIG: CompetitionConfig = {
 };
 
 export const INITIAL_USERS: UserAccount[] = [
-  { username: 'admin', name: 'Administrador General', role: 'admin', password: 'Natacion2026!' },
-  { username: 'oficina', name: 'Oficina Mayor de Jueces', role: 'oficina', password: 'Natacion2026!' },
-  { username: 'recepcion', name: 'Recepción y Acreditaciones', role: 'recepcion', password: 'Natacion2026!' },
-  { username: 'mantenimiento', name: 'Jefatura de Mantenimiento Acuático', role: 'mantenimiento', password: 'Natacion2026!' },
-  { username: 'microfono', name: 'Locutor / Micrófono Oficial', role: 'microfono', password: 'Natacion2026!' },
-  { username: 'crono1', name: 'Cronometrista Carril 1', role: 'crono1', lane: 1, password: 'Natacion2026!' },
-  { username: 'crono2', name: 'Cronometrista Carril 2', role: 'crono2', lane: 2, password: 'Natacion2026!' },
-  { username: 'crono3', name: 'Cronometrista Carril 3', role: 'crono3', lane: 3, password: 'Natacion2026!' },
-  { username: 'crono4', name: 'Cronometrista Carril 4', role: 'crono4', lane: 4, password: 'Natacion2026!' },
-  { username: 'crono5', name: 'Cronometrista Carril 5', role: 'crono5', lane: 5, password: 'Natacion2026!' },
-  { username: 'crono6', name: 'Cronometrista Carril 6', role: 'crono6', lane: 6, password: 'Natacion2026!' },
+  { username: 'admin', name: 'Super Usuario', role: 'superadmin', passwordSalt: '45196c31c08a8c9c9ccd61eef59a7afa', passwordHash: 'c740aa0c13c5f402cb501202d6208ade5dd662600fd041e42cf4962544891de7', passwordIterations: 150000 },
+  { username: 'admin1', name: 'Administrador', role: 'admin', passwordSalt: 'caf845d2eebcbbb2d2c888dba7708b57', passwordHash: 'af41a6900b03c8e3dd6ef989ba24ee6034d9bdc2deec5a4996e95d47c861ab9e', passwordIterations: 150000 },
+  { username: 'oficina', name: 'Oficina Mayor de Jueces', role: 'oficina', passwordSalt: 'e6dcbea2fa782ac42b3b098451cf4d44', passwordHash: '43d49f86c444fa101a12400fd479fcbcb544bdbc8a474292e472a2d228a614f1', passwordIterations: 150000 },
+  { username: 'recepcion', name: 'Recepción y Acreditaciones', role: 'recepcion', passwordSalt: 'a2917ef980c9a0fb54d818f104157736', passwordHash: '211ce8d58e0d9eb023074d9c4bfefdf9ef22f757b4e35e7956c537005aa31078', passwordIterations: 150000 },
+  { username: 'mantenimiento', name: 'Jefatura de Mantenimiento Acuático', role: 'mantenimiento', passwordSalt: 'f7f86fa6fc201a2b3ac5d1a198ccc829', passwordHash: 'b54cfaffb8ae8040ebca51a92921e15907a1495e16035c92d3c2328b084d2fec', passwordIterations: 150000 },
+  { username: 'microfono', name: 'Locutor / Micrófono Oficial', role: 'microfono', passwordSalt: '67e04e1d7759abf485a38631d7025f11', passwordHash: '475347f909facafdac24d02334b4f3547a25d40a1b4e7cbaf94b36b170e042c3', passwordIterations: 150000 },
+  { username: 'crono1', name: 'Cronometrista Carril 1', role: 'crono1', lane: 1, passwordSalt: 'f577b1799a74d3378477e3e4fc81d05a', passwordHash: 'edba7bbaec92bc79906f9bd824e903fca4231d366fdf620d87d5ff372917ed97', passwordIterations: 150000 },
+  { username: 'crono2', name: 'Cronometrista Carril 2', role: 'crono2', lane: 2, passwordSalt: '29f70730daf372c9654faeb168875ef2', passwordHash: '97d2d0913b348764e39c57f3ed8872c818f16b415e8966b3dcc555718c033aa9', passwordIterations: 150000 },
+  { username: 'crono3', name: 'Cronometrista Carril 3', role: 'crono3', lane: 3, passwordSalt: '9412322912e61d3905ca2908f64f99b4', passwordHash: '57d864f844a2c17a5af20992f66d92ec47150a3785a4b369ac0f25ee2372cff4', passwordIterations: 150000 },
+  { username: 'crono4', name: 'Cronometrista Carril 4', role: 'crono4', lane: 4, passwordSalt: 'eda7e2803882783f8b9b2a5c4bacd3c1', passwordHash: 'bcb4f2075384f7e2c65068606ebd48133623a58bb6d4f98ad36e4479ea2e74bd', passwordIterations: 150000 },
+  { username: 'crono5', name: 'Cronometrista Carril 5', role: 'crono5', lane: 5, passwordSalt: '7878105b731720684d2f8c77480b037c', passwordHash: 'e319ac915f2870db6ef271af6db2f50282bbdd2e6901a6cfd82a6c03bd732d93', passwordIterations: 150000 },
+  { username: 'crono6', name: 'Cronometrista Carril 6', role: 'crono6', lane: 6, passwordSalt: '07de595f11d44cf5b400b29034915404', passwordHash: '378d70027350932fe6690e670285e408dafbc974bb28cf5b5c49fedf31f12d85', passwordIterations: 150000 },
 ];
 
 export const INITIAL_SPECIAL_STYLES = [

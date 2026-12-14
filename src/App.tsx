@@ -29,8 +29,42 @@ import {
   INITIAL_PAST_COMPETITIONS,
   INITIAL_DISCARDED_ITEMS
 } from './data/demoData';
-import { generateCompetitionGits } from './utils/swimMeetEngine';
+import { generateCompetitionGits, calculateGitRanks } from './utils/swimMeetEngine';
+import {
+  LiveLaneChangeNotice,
+  consolidateGitIntoTarget,
+  getNextNonEmptyGitId,
+  getOrderedGits,
+  isGitComplete,
+  moveSwimmerBetweenGits,
+  resetMeetTimesForLiveRun,
+  resolveActiveGitId,
+} from './utils/gitSequenceRules';
+import { buildCompleteTwoDayCompetitionData } from './utils/fullCompetitionSeed';
 import { INITIAL_ATHLETE_HISTORY, updateAthleteHistoryWithTimes, batchUpdateAthleteHistoryFromMeet } from './utils/historicalTimesStore';
+import {
+  hashPasswordWithSalt,
+  verifyPasswordHash,
+  checkLoginThrottle,
+  recordLoginFailure,
+  clearLoginFailures,
+  loadThrottleStore,
+  isSessionExpired,
+  isAdminRole,
+  isSuperAdminRole,
+  canUpdateTargetPassword,
+  syncAndMigrateSeedUsers,
+  PBKDF2_ITERATIONS,
+  SESSION_IDLE_TIMEOUT_MS,
+  ThrottleEntry,
+} from './utils/security';
+import {
+  ThemeMode,
+  loadStoredThemeMode,
+  saveThemeMode,
+  applyThemeToDocument,
+  toggleThemeMode,
+} from './utils/theme';
 import { Navbar } from './components/Navbar';
 import { DashboardView } from './components/DashboardView';
 import { ParticipantsView } from './components/ParticipantsView';
@@ -42,60 +76,180 @@ import { AnnouncerView } from './components/AnnouncerView';
 import { ProgramReportsView } from './components/ProgramReportsView';
 import { PoolInspectionView } from './components/PoolInspectionView';
 import { InventoryView } from './components/InventoryView';
-import { SqlExportView } from './components/SqlExportView';
 import { ConfigView } from './components/ConfigView';
 import { ReceptionView } from './components/ReceptionView';
 import { MaintenanceView } from './components/MaintenanceView';
 import { HistoryCompetitionsView } from './components/HistoryCompetitionsView';
 
 import { LoginView } from './components/LoginView';
-import { LogoModal } from './components/LogoModal';
 import { Footer } from './components/Footer';
+import { BlobButton } from './components/AnimatedButtons';
 import { Shield, Eye } from 'lucide-react';
 
 export default function App() {
-  // Persistence keys
-  const STORAGE_KEY_SWIMMERS = 'swimcontrol_swimmers_clean_v1';
+  // Persistence keys (v2 seeds full 2-day competition data across all modules)
+  const STORAGE_KEY_SWIMMERS = 'swimcontrol_swimmers_full_v2';
   const STORAGE_KEY_CONFIG = 'swimcontrol_config_v1';
-  const STORAGE_KEY_GITS = 'swimcontrol_gits_clean_v1';
+  const STORAGE_KEY_GITS = 'swimcontrol_gits_full_v2';
   const STORAGE_KEY_INVENTORY = 'swimcontrol_inventory_v1';
   const STORAGE_KEY_INSPECTION = 'swimcontrol_inspection_v1';
   const STORAGE_KEY_SESSION = 'swimcontrol_session_user_v1';
   const STORAGE_KEY_USERS = 'swimcontrol_users_v1';
-  const STORAGE_KEY_RECEPTION = 'swimcontrol_reception_clean_v1';
-  const STORAGE_KEY_TICKETS = 'swimcontrol_tickets_clean_v1';
+  const STORAGE_KEY_RECEPTION = 'swimcontrol_reception_full_v2';
+  const STORAGE_KEY_TICKETS = 'swimcontrol_tickets_full_v2';
   const STORAGE_KEY_EQUIPMENT = 'swimcontrol_equipment_v1';
   const STORAGE_KEY_ORDERS = 'swimcontrol_orders_v1';
   const STORAGE_KEY_PAST_COMPETITIONS = 'swimcontrol_past_competitions_v1';
   const STORAGE_KEY_DISCARDED = 'swimcontrol_discarded_inventory_v1';
-  const STORAGE_KEY_ATHLETE_HISTORY = 'swimcontrol_athletes_history_v1';
+  const STORAGE_KEY_ATHLETE_HISTORY = 'swimcontrol_athletes_history_full_v2';
+  const STORAGE_KEY_ACTIVE_GIT = 'swimcontrol_active_git_id_v1';
+  const STORAGE_KEY_LIVE_CHANGE = 'swimcontrol_live_lane_change_v1';
 
-  // State: Users
+  const initialFullSeedRef = React.useRef<ReturnType<typeof buildCompleteTwoDayCompetitionData> | null>(null);
+  const getInitialFullSeed = () => {
+    if (!initialFullSeedRef.current) {
+      initialFullSeedRef.current = buildCompleteTwoDayCompetitionData(true);
+    }
+    return initialFullSeedRef.current;
+  };
+
+  // State: Users (migrated automatically to salted PBKDF2 hashes + Super Usuario/admin1 seed sync)
   const [users, setUsers] = useState<UserAccount[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_USERS);
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved) as UserAccount[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return syncAndMigrateSeedUsers(parsed, INITIAL_USERS).users;
+        }
+      }
     } catch (e) {
       console.error(e);
     }
     return INITIAL_USERS;
   });
 
-  // State: Session User (null = show Login screen)
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
+  // Security: Migrate legacy plaintext user records to salted PBKDF2 hashes, promote admin -> superadmin, inject missing seed accounts (admin1), and clear legacy session tokens
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_SESSION);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error(e);
+      localStorage.removeItem(STORAGE_KEY_SESSION);
+    } catch {
+      // ignore storage errors
     }
-    return null; // Prompt begins on the Login screen!
+
+    let cancelled = false;
+    const migrateUsersToHashed = async () => {
+      let savedList: UserAccount[] | null = null;
+      try {
+        const rawSaved = localStorage.getItem(STORAGE_KEY_USERS);
+        if (rawSaved) {
+          const parsed = JSON.parse(rawSaved) as UserAccount[];
+          if (Array.isArray(parsed) && parsed.length > 0) savedList = parsed;
+        }
+      } catch {
+        // ignore parse errors
+      }
+
+      const baseList = savedList || users;
+      const { users: syncedUsers, changed: seedChanged } = syncAndMigrateSeedUsers(
+        baseList,
+        INITIAL_USERS
+      );
+      const needsHashMigration = syncedUsers.some((u) => !u.passwordHash || Boolean(u.password));
+      if (!needsHashMigration && !seedChanged) return;
+
+      const hashedUsers = await Promise.all(
+        syncedUsers.map(async (u) => {
+          if (u.passwordHash && u.passwordSalt) {
+            const { password: _unused, ...cleanUser } = u;
+            return cleanUser;
+          }
+          if (u.password) {
+            const { hash, salt, iterations } = await hashPasswordWithSalt(u.password);
+            const { password: _unused, ...cleanUser } = u;
+            return {
+              ...cleanUser,
+              passwordHash: hash,
+              passwordSalt: salt,
+              passwordIterations: iterations,
+            };
+          }
+          const seedRecord = INITIAL_USERS.find((init) => init.username === u.username);
+          const { password: _unused, ...cleanUser } = u;
+          return {
+            ...cleanUser,
+            passwordHash: seedRecord?.passwordHash,
+            passwordSalt: seedRecord?.passwordSalt,
+            passwordIterations: seedRecord?.passwordIterations || PBKDF2_ITERATIONS,
+          };
+        })
+      );
+
+      if (!cancelled) {
+        setUsers(hashedUsers);
+        try {
+          localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(hashedUsers));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+    };
+
+    migrateUsersToHashed();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // State: In-memory authenticated session user (never persisted in localStorage)
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [isGuestPreview, setIsGuestPreview] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => loadStoredThemeMode());
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string>('');
+  const lastActivityRef = React.useRef<number>(Date.now());
+
+  useEffect(() => {
+    applyThemeToDocument(theme);
+    saveThemeMode(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => toggleThemeMode(prev));
+  };
+
+  // Isolated ephemeral sandbox state for Vista Previa (strictly zero real data, never saved to localStorage)
+  const [sandboxSwimmers, setSandboxSwimmers] = useState<Swimmer[]>([]);
+  const [sandboxGits, setSandboxGits] = useState<GIT[]>([]);
+  const [sandboxActiveGitId, setSandboxActiveGitId] = useState<string>('');
+  const [sandboxLiveChange, setSandboxLiveChange] = useState<LiveLaneChangeNotice | null>(null);
+  const [sandboxReception, setSandboxReception] = useState<ReceptionRecord[]>([]);
+  const [sandboxTickets, setSandboxTickets] = useState<AudienceTicket[]>([]);
+  const [sandboxInventory, setSandboxInventory] = useState<InventoryItem[]>([]);
+  const [sandboxDiscarded, setSandboxDiscarded] = useState<DiscardedItem[]>([]);
+  const [sandboxPastCompetitions, setSandboxPastCompetitions] = useState<PastCompetition[]>([]);
+  const [sandboxEquipment, setSandboxEquipment] = useState<MaintenanceEquipment[]>([]);
+  const [sandboxOrders, setSandboxOrders] = useState<MaintenanceWorkOrder[]>([]);
+  const [sandboxInspection, setSandboxInspection] = useState<PoolInspectionReport>({
+    id: 'preview-inspection',
+    date: new Date().toISOString().split('T')[0],
+    poolName: 'Alberca de Prueba (6 Carriles)',
+    inspectorName: 'Vista Previa',
+    inspectorRole: 'Modo Demostración',
+    competitionReady: true,
+    waterTemp: '—',
+    waterPh: '—',
+    chlorinePpm: '—',
+    items: [],
+    observations: '',
   });
+
+  // Security: Progressive brute-force rate limiter per username (persisted across reloads in sessionStorage)
+  const loginThrottleRef = React.useRef<Map<string, ThrottleEntry>>(loadThrottleStore());
 
   // State: Administrator Preview Mode (Allows previewing other roles without losing admin session)
   const [previewUser, setPreviewUser] = useState<UserAccount | null>(null);
 
-  // State: Swimmers (Clean empty database - all competitors and recorded times cleared)
+  // State: Swimmers (Populated with complete 2-day competition roster: 51 competitors + 25 professors)
   const [swimmers, setSwimmers] = useState<Swimmer[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_SWIMMERS);
@@ -103,7 +257,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return []; // Clean empty competitors database
+    return getInitialFullSeed().swimmers;
   });
 
   // State: Competition Config (Keeps all styles: dorso, pecho, crol, mariposa, perrito, patada)
@@ -117,7 +271,7 @@ export default function App() {
     return INITIAL_CONFIG;
   });
 
-  // State: Generated GITs (Generated dynamically when swimmers are registered)
+  // State: Generated GITs (Full Day 1 + Day 2 heats with attendance, official times & podium ranks)
   const [gits, setGits] = useState<GIT[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_GITS);
@@ -125,7 +279,29 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return []; // Clean empty series & times
+    return getInitialFullSeed().gits;
+  });
+
+  // State: Global synchronized Active GIT (Strict sequential rule: starts at GIT 1 for all roles)
+  const [activeMeetGitId, setActiveMeetGitId] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_ACTIVE_GIT);
+      if (saved) return saved;
+    } catch (e) {
+      console.error(e);
+    }
+    return '';
+  });
+
+  // State: Live lane/GIT reassignment notification synced to Chronos & Series
+  const [liveLaneChange, setLiveLaneChange] = useState<LiveLaneChangeNotice | null>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_LIVE_CHANGE);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.error(e);
+    }
+    return null;
   });
 
   // State: Pool Inspection (Preserved technical parameters)
@@ -150,7 +326,7 @@ export default function App() {
     return INITIAL_INVENTORY;
   });
 
-  // State: Reception Records (Clean empty reception records)
+  // State: Reception Records (Complete check-ins, kits, waivers & credentials)
   const [receptionRecords, setReceptionRecords] = useState<ReceptionRecord[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_RECEPTION);
@@ -158,10 +334,10 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return []; // Clean empty reception records
+    return getInitialFullSeed().receptionRecords;
   });
 
-  // State: Audience Tickets
+  // State: Audience Tickets (Day 1, Day 2 & full-pass tickets)
   const [audienceTickets, setAudienceTickets] = useState<AudienceTicket[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_TICKETS);
@@ -169,7 +345,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return []; // Clean empty audience tickets
+    return getInitialFullSeed().audienceTickets;
   });
 
   // State: Maintenance Equipment
@@ -224,7 +400,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    return INITIAL_ATHLETE_HISTORY;
+    return getInitialFullSeed().athleteHistory;
   });
 
   // State: Special styles catalog
@@ -233,57 +409,201 @@ export default function App() {
   // Active navigation tab
   const [activeTab, setActiveTab] = useState<string>('dashboard');
 
-  // State: Logo Modal
-  const [isLogoModalOpen, setIsLogoModalOpen] = useState(false);
+  // Scroll cleanly to top when switching views or authentication state
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  }, [activeTab, currentUser?.username]);
 
-  // Handle Save Logo (Updates both main and login logos and persists to localStorage)
-  const handleSaveLogo = (newLogoUrl: string) => {
-    setConfig((prev) => ({
-      ...prev,
-      logoMain: newLogoUrl,
-      logoLogin: newLogoUrl,
-    }));
-  };
+  // Security: Automatic inactivity session lock (15 minutes)
+  useEffect(() => {
+    if (!currentUser) return;
+    lastActivityRef.current = Date.now();
 
-  // Handle Login
+    const refreshActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((evt) => window.addEventListener(evt, refreshActivity, { passive: true }));
+
+    const intervalId = window.setInterval(() => {
+      if (isSessionExpired(lastActivityRef.current, Date.now(), SESSION_IDLE_TIMEOUT_MS)) {
+        setCurrentUser(null);
+        setPreviewUser(null);
+        setSessionExpiredNotice(
+          'Tu sesión se cerró automáticamente tras 15 minutos de inactividad por protocolo de seguridad.'
+        );
+      }
+    }, 30_000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, refreshActivity));
+      window.clearInterval(intervalId);
+    };
+  }, [currentUser]);
+
+  // Handle Login (session kept strictly in React memory; never persists credentials to localStorage)
   const handleLoginSuccess = (user: UserAccount) => {
-    setCurrentUser(user);
-    try {
-      localStorage.setItem(STORAGE_KEY_SESSION, JSON.stringify(user));
-    } catch (e) {
-      console.error(e);
-    }
+    const {
+      password: _p,
+      passwordHash: _h,
+      passwordSalt: _s,
+      passwordIterations: _i,
+      ...safeSessionUser
+    } = user;
+    setSessionExpiredNotice('');
+    lastActivityRef.current = Date.now();
+    setCurrentUser(safeSessionUser);
     // Set appropriate initial tab per role
-    if (user.role === 'admin') setActiveTab('dashboard');
+    if (isAdminRole(user.role)) setActiveTab('dashboard');
     else if (user.role === 'oficina') setActiveTab('asistencia');
     else if (user.role === 'recepcion') setActiveTab('recepcion');
     else if (user.role === 'mantenimiento') setActiveTab('mantenimiento');
     else if (user.role === 'microfono') setActiveTab('microfono');
     else if (user.role.startsWith('crono')) setActiveTab('cronos');
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  // Authenticate user against PBKDF2 salted hash with progressive brute-force lockout protection
+  const handleAuthenticate = async (
+    rawUsername: string,
+    rawPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanUsername = rawUsername.trim().toLowerCase();
+    if (!cleanUsername || !rawPassword) {
+      return { ok: false, error: 'Ingresa tu usuario y contraseña.' };
+    }
+
+    const throttle = checkLoginThrottle(loginThrottleRef.current, cleanUsername);
+    if (!throttle.allowed) {
+      return {
+        ok: false,
+        error: `Demasiados intentos fallidos. Espera ${throttle.retryAfterSec} segundos antes de intentar nuevamente.`,
+      };
+    }
+
+    const found = users.find((u) => u.username.toLowerCase() === cleanUsername);
+    let verified = false;
+
+    if (found && found.passwordHash && found.passwordSalt) {
+      verified = await verifyPasswordHash(
+        rawPassword,
+        found.passwordHash,
+        found.passwordSalt,
+        found.passwordIterations
+      );
+    }
+
+    if (!found || !verified) {
+      const failResult = recordLoginFailure(loginThrottleRef.current, cleanUsername);
+      if (failResult.locked) {
+        return {
+          ok: false,
+          error: `Acceso bloqueado temporalmente (${failResult.retryAfterSec}s) por múltiples intentos fallidos.`,
+        };
+      }
+      return {
+        ok: false,
+        error: `Credenciales incorrectas. Te quedan ${failResult.remainingAttempts} intento(s).`,
+      };
+    }
+
+    // Transparently upgrade legacy 100k PBKDF2 hashes to 150k on successful login
+    if ((found.passwordIterations || 0) < PBKDF2_ITERATIONS) {
+      const { hash, salt, iterations } = await hashPasswordWithSalt(rawPassword);
+      const upgradedUsers = users.map((u) => {
+        if (u.username !== found.username) return u;
+        const { password: _unused, ...cleanUser } = u;
+        return { ...cleanUser, passwordHash: hash, passwordSalt: salt, passwordIterations: iterations };
+      });
+      setUsers(upgradedUsers);
+      try {
+        localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(upgradedUsers));
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    clearLoginFailures(loginThrottleRef.current, cleanUsername);
+    handleLoginSuccess(found);
+    return { ok: true };
+  };
+
+  // Handle Enter / Exit Guest Preview Sandbox (strictly isolated, zero real data)
+  const handleEnterGuestPreview = () => {
+    setSandboxSwimmers([]);
+    setSandboxGits([]);
+    setSandboxReception([]);
+    setSandboxTickets([]);
+    setSandboxInventory([]);
+    setSandboxDiscarded([]);
+    setSandboxPastCompetitions([]);
+    setSandboxEquipment([]);
+    setSandboxOrders([]);
+    setSandboxInspection({
+      id: 'preview-inspection',
+      date: new Date().toISOString().split('T')[0],
+      poolName: 'Alberca de Prueba (6 Carriles)',
+      inspectorName: 'Vista Previa',
+      inspectorRole: 'Modo Demostración',
+      competitionReady: true,
+      waterTemp: '—',
+      waterPh: '—',
+      chlorinePpm: '—',
+      items: [],
+      observations: '',
+    });
+    setActiveTab('dashboard');
+    setIsGuestPreview(true);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const handleExitGuestPreview = () => {
+    setIsGuestPreview(false);
+    setSandboxSwimmers([]);
+    setSandboxGits([]);
+    setSandboxReception([]);
+    setSandboxTickets([]);
+    setSandboxInventory([]);
+    setSandboxDiscarded([]);
+    setSandboxPastCompetitions([]);
+    setSandboxEquipment([]);
+    setSandboxOrders([]);
+    setActiveTab('dashboard');
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   };
 
   // Handle Logout
   const handleLogout = () => {
     setCurrentUser(null);
     setPreviewUser(null);
+    setIsGuestPreview(false);
+    setSessionExpiredNotice('');
     try {
       localStorage.removeItem(STORAGE_KEY_SESSION);
     } catch (e) {
       console.error(e);
     }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  // Handle Preview User selection (Administrator only - preserves admin session)
+  // Handle Preview User selection (Super Usuario / Administrator - prevents privilege escalation)
   const handleSelectPreviewUser = (user: UserAccount | null) => {
-    if (currentUser?.role !== 'admin') return;
-    if (!user || user.role === 'admin') {
+    if (!isAdminRole(currentUser?.role)) return;
+    if (
+      !user ||
+      user.username === currentUser!.username ||
+      isSuperAdminRole(user.role) ||
+      (!isSuperAdminRole(currentUser?.role) && isAdminRole(user.role))
+    ) {
       setPreviewUser(null);
       setActiveTab('dashboard');
       return;
     }
     setPreviewUser(user);
     // Set appropriate initial tab for the previewed role
-    if (user.role === 'oficina') setActiveTab('asistencia');
+    if (user.role === 'admin') setActiveTab('dashboard');
+    else if (user.role === 'oficina') setActiveTab('asistencia');
     else if (user.role === 'recepcion') setActiveTab('recepcion');
     else if (user.role === 'mantenimiento') setActiveTab('mantenimiento');
     else if (user.role === 'microfono') setActiveTab('microfono');
@@ -319,7 +639,48 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
+    setActiveMeetGitId((prev) => resolveActiveGitId(gits, prev));
   }, [gits]);
+
+  useEffect(() => {
+    if (!activeMeetGitId) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_ACTIVE_GIT, activeMeetGitId);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [activeMeetGitId]);
+
+  useEffect(() => {
+    try {
+      if (liveLaneChange) {
+        localStorage.setItem(STORAGE_KEY_LIVE_CHANGE, JSON.stringify(liveLaneChange));
+      } else {
+        localStorage.removeItem(STORAGE_KEY_LIVE_CHANGE);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, [liveLaneChange]);
+
+  // Cross-tab real-time sync so changes in Oficina Mayor / Series immediately update all Crono tabs
+  useEffect(() => {
+    const handleStorageSync = (e: StorageEvent) => {
+      try {
+        if (e.key === STORAGE_KEY_GITS && e.newValue) {
+          setGits(JSON.parse(e.newValue));
+        } else if (e.key === STORAGE_KEY_ACTIVE_GIT && e.newValue) {
+          setActiveMeetGitId(e.newValue);
+        } else if (e.key === STORAGE_KEY_LIVE_CHANGE) {
+          setLiveLaneChange(e.newValue ? JSON.parse(e.newValue) : null);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+    return () => window.removeEventListener('storage', handleStorageSync);
+  }, []);
 
   useEffect(() => {
     try {
@@ -466,6 +827,8 @@ export default function App() {
   const handleRegenerateGits = () => {
     const { gits: newGits } = generateCompetitionGits(swimmers, config.useSpecialGitInterleaved);
     setGits(newGits);
+    setActiveMeetGitId(resolveActiveGitId(newGits, null));
+    setLiveLaneChange(null);
   };
 
   // Handler: Toggle Special GIT Interleaving
@@ -474,6 +837,8 @@ export default function App() {
     setConfig(updatedConfig);
     const { gits: newGits } = generateCompetitionGits(swimmers, enabled);
     setGits(newGits);
+    setActiveMeetGitId(resolveActiveGitId(newGits, null));
+    setLiveLaneChange(null);
   };
 
   // Handler: Swimmers CRUD
@@ -535,11 +900,15 @@ export default function App() {
   const handleClearCompetitorsAndTimes = () => {
     setSwimmers([]);
     setGits([]);
+    setActiveMeetGitId('');
+    setLiveLaneChange(null);
     setReceptionRecords([]);
     setAudienceTickets([]);
     try {
       localStorage.setItem(STORAGE_KEY_SWIMMERS, JSON.stringify([]));
       localStorage.setItem(STORAGE_KEY_GITS, JSON.stringify([]));
+      localStorage.removeItem(STORAGE_KEY_ACTIVE_GIT);
+      localStorage.removeItem(STORAGE_KEY_LIVE_CHANGE);
       localStorage.setItem(STORAGE_KEY_RECEPTION, JSON.stringify([]));
       localStorage.setItem(STORAGE_KEY_TICKETS, JSON.stringify([]));
     } catch (e) {
@@ -547,20 +916,28 @@ export default function App() {
     }
   };
 
-  // Handler: Load 76 demo competitors and their series
+  // Handler: Load complete 2-day competition dataset (76 participants, Day 1 & Day 2 GITs, times, podiums, reception & history)
   const handleLoadDemoCompetitors = () => {
-    const demoSwimmers = generateDemoSwimmers();
-    setSwimmers(demoSwimmers);
-    const { gits: newGits } = generateCompetitionGits(demoSwimmers, config.useSpecialGitInterleaved);
-    setGits(newGits);
-    const demoRecords = generateDemoReceptionRecords(demoSwimmers);
-    setReceptionRecords(demoRecords);
-    setAudienceTickets(INITIAL_AUDIENCE_TICKETS);
+    const fullSeed = buildCompleteTwoDayCompetitionData(config.useSpecialGitInterleaved);
+    setSwimmers(fullSeed.swimmers);
+    setGits(fullSeed.gits);
+    setActiveMeetGitId(resolveActiveGitId(fullSeed.gits, null));
+    setLiveLaneChange(null);
+    setReceptionRecords(fullSeed.receptionRecords);
+    setAudienceTickets(fullSeed.audienceTickets);
+    setInspection(fullSeed.inspection);
+    setInventory(fullSeed.inventory);
+    setEquipment(fullSeed.equipment);
+    setOrders(fullSeed.orders);
+    setPastCompetitions(fullSeed.pastCompetitions);
+    setDiscardedItems(fullSeed.discardedItems);
+    setAthleteHistory(fullSeed.athleteHistory);
     try {
-      localStorage.setItem(STORAGE_KEY_SWIMMERS, JSON.stringify(demoSwimmers));
-      localStorage.setItem(STORAGE_KEY_GITS, JSON.stringify(newGits));
-      localStorage.setItem(STORAGE_KEY_RECEPTION, JSON.stringify(demoRecords));
-      localStorage.setItem(STORAGE_KEY_TICKETS, JSON.stringify(INITIAL_AUDIENCE_TICKETS));
+      localStorage.setItem(STORAGE_KEY_SWIMMERS, JSON.stringify(fullSeed.swimmers));
+      localStorage.setItem(STORAGE_KEY_GITS, JSON.stringify(fullSeed.gits));
+      localStorage.setItem(STORAGE_KEY_RECEPTION, JSON.stringify(fullSeed.receptionRecords));
+      localStorage.setItem(STORAGE_KEY_TICKETS, JSON.stringify(fullSeed.audienceTickets));
+      localStorage.setItem(STORAGE_KEY_ATHLETE_HISTORY, JSON.stringify(fullSeed.athleteHistory));
     } catch (e) {
       console.error(e);
     }
@@ -587,88 +964,183 @@ export default function App() {
     );
   };
 
-  // Handler: Save Official Time from Chronometer
+  // Handler: Save Official Time from Chronometer (auto-advances active GIT in strict order when last pending lane finishes)
   const handleSaveOfficialTime = (
     gitId: string,
     laneNumber: number,
     timeStr: string,
     isNS: boolean
   ) => {
-    setGits((prev) =>
-      prev.map((git) => {
-        if (git.id !== gitId) return git;
+    const safeActiveId = resolveActiveGitId(gits, activeMeetGitId);
+    const prevTargetGit = gits.find((g) => g.id === gitId);
+    const wasIncomplete = prevTargetGit ? !isGitComplete(prevTargetGit) : false;
+
+    const nextGits = gits.map((git) => {
+      if (git.id !== gitId) return git;
+      const hasValidTime = !isNS && Boolean(timeStr) && timeStr !== '00:00.00';
+      const updatedLanes = git.lanes.map((l) => {
+        if (l.lane !== laneNumber) return l;
         return {
-          ...git,
-          lanes: git.lanes.map((l) => {
-            if (l.lane !== laneNumber) return l;
-            return {
-              ...l,
-              officialTime: isNS ? '' : timeStr,
-              isNS,
-              attendance: isNS ? 'ns' : l.attendance === 'ns' ? 'presente' : l.attendance,
-              updatedAt: new Date().toISOString(),
-            };
-          }),
+          ...l,
+          officialTime: isNS ? '' : timeStr,
+          isNS,
+          attendance: isNS ? ('ns' as const) : hasValidTime ? ('presente' as const) : l.attendance,
+          updatedAt: new Date().toISOString(),
         };
-      })
-    );
+      });
+      return {
+        ...git,
+        lanes: calculateGitRanks(updatedLanes),
+      };
+    });
+
+    setGits(nextGits);
+
+    // If the currently active GIT just finished its final pending lane, advance cleanly to the next GIT in strict order
+    if (gitId === safeActiveId && wasIncomplete) {
+      const updatedActive = nextGits.find((g) => g.id === gitId);
+      if (updatedActive && isGitComplete(updatedActive)) {
+        const nextId = getNextNonEmptyGitId(nextGits, gitId);
+        if (nextId) {
+          setActiveMeetGitId(nextId);
+        }
+      }
+    }
   };
 
-  // Handler: Move swimmer between GITs or change lane (Oficina Mayor / Admin)
+  // Handler: Safely move swimmer between GITs or swap lane (auto-deletes emptied GIT & alerts Chronos in real time)
   const handleMoveSwimmer = (
     swimmerId: string,
     sourceGitId: string,
     targetGitId: string,
     targetLane: number
   ) => {
-    let swimmerToMove: any = null;
+    const res = moveSwimmerBetweenGits(gits, swimmerId, sourceGitId, targetGitId, targetLane);
+    if (!res.moved || res.movedLane === null) return;
 
-    // Find swimmer
-    for (const g of gits) {
-      if (g.id === sourceGitId) {
-        swimmerToMove = g.lanes.find((l) => l.swimmerId === swimmerId);
-        break;
-      }
-    }
+    setGits(res.gits);
+    setActiveMeetGitId((prev) => resolveActiveGitId(res.gits, prev));
 
-    if (!swimmerToMove) return;
-
-    setGits((prev) =>
-      prev.map((g) => {
-        if (g.id === sourceGitId && sourceGitId === targetGitId) {
-          // Same GIT lane swap
-          return {
-            ...g,
-            lanes: g.lanes.map((l) => (l.swimmerId === swimmerId ? { ...l, lane: targetLane } : l)),
-          };
-        } else if (g.id === sourceGitId) {
-          // Remove from source
-          return {
-            ...g,
-            lanes: g.lanes.filter((l) => l.swimmerId !== swimmerId),
-          };
-        } else if (g.id === targetGitId) {
-          // Add to target with new lane
-          const filteredTarget = g.lanes.filter((l) => l.lane !== targetLane);
-          return {
-            ...g,
-            lanes: [...filteredTarget, { ...swimmerToMove, lane: targetLane }],
-          };
-        }
-        return g;
-      })
-    );
+    const deletedSuffix = res.sourceBecameEmpty
+      ? ` y ${res.sourceGitName} quedó vacío y fue eliminado automáticamente`
+      : '';
+    setLiveLaneChange({
+      id: `move-${Date.now()}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      targetGitId,
+      targetGitName: res.targetGitName,
+      sourceGitName: res.sourceGitName,
+      affectedLanes: [res.movedLane],
+      message: `${res.movedSwimmerName} fue acomodado de ${res.sourceGitName} a ${res.targetGitName} (Carril ${res.movedLane})${deletedSuffix}. Cronómetro listo para capturar tiempo.`,
+    });
   };
 
-  // Handler: Update User Password
-  const handleUpdateUserPassword = (username: string, newPass: string) => {
-    const updatedUsers = users.map((u) => (u.username === username ? { ...u, password: newPass } : u));
+  // Handler: 1-click delete & consolidate an entire GIT (e.g. GIT 10) into an earlier GIT (e.g. GIT 9)
+  const handleConsolidateGit = (sourceGitId: string, targetGitId: string) => {
+    const res = consolidateGitIntoTarget(gits, sourceGitId, targetGitId);
+    if (res.movedCount === 0) return;
+
+    setGits(res.gits);
+    setActiveMeetGitId((prev) => resolveActiveGitId(res.gits, prev));
+
+    const lanesLabel = res.affectedLanes.map((l) => `C${l}`).join(', ');
+    const deletedNote = res.sourceBecameEmpty
+      ? `${res.sourceGitName} fue eliminado y renumerado automáticamente.`
+      : `Quedaron nadadores en ${res.sourceGitName} por límite de 6 carriles.`;
+    setLiveLaneChange({
+      id: `consolidate-${Date.now()}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      targetGitId,
+      targetGitName: res.targetGitName,
+      sourceGitName: res.sourceGitName,
+      affectedLanes: res.affectedLanes,
+      message: `Se reacomodaron ${res.movedCount} nadador(es) de ${res.sourceGitName} hacia ${res.targetGitName} (${lanesLabel}). ${deletedNote} Cronómetros actualizados al instante.`,
+    });
+  };
+
+  // Handler: Advance strictly from current active GIT to the very next GIT (only if active GIT is complete)
+  const handleAdvanceActiveGit = () => {
+    const ordered = getOrderedGits(gits);
+    const currentId = resolveActiveGitId(ordered, activeMeetGitId);
+    const currentGit = ordered.find((g) => g.id === currentId);
+    if (!currentGit || !isGitComplete(currentGit)) return;
+    const nextId = getNextNonEmptyGitId(ordered, currentId);
+    if (nextId) {
+      setActiveMeetGitId(nextId);
+    }
+  };
+
+  // Handler: Reset live meet times and start strictly from GIT 1 so all Cronos capture in order
+  const handleStartFreshLiveMeet = () => {
+    const cleared = resetMeetTimesForLiveRun(gits);
+    setGits(cleared);
+    setActiveMeetGitId(resolveActiveGitId(cleared, null));
+    setLiveLaneChange({
+      id: `fresh-${Date.now()}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      targetGitId: resolveActiveGitId(cleared, null),
+      targetGitName: getOrderedGits(cleared)[0]?.gitName || 'GIT 1',
+      sourceGitName: '',
+      affectedLanes: [1, 2, 3, 4, 5, 6],
+      message: 'Competencia reiniciada en orden estricto desde GIT 1. Todos los cronómetros están listos en GIT 1.',
+    });
+  };
+
+  const handleDismissLiveLaneChange = () => {
+    setLiveLaneChange(null);
+  };
+
+  // Handler: Update User Password (Super Usuario can update any account; Admin can ONLY update its own)
+  const handleUpdateUserPassword = async (
+    username: string,
+    newPass: string,
+    currentAdminPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const effectiveActor = previewUser || currentUser;
+    if (!currentUser || !isAdminRole(currentUser.role)) {
+      return { ok: false, error: 'Solo una cuenta administradora puede actualizar contraseñas.' };
+    }
+    if (
+      !canUpdateTargetPassword(currentUser, username) ||
+      !canUpdateTargetPassword(effectiveActor, username)
+    ) {
+      return {
+        ok: false,
+        error: 'Solo el Super Usuario puede cambiar la contraseña de las demás cuentas.',
+      };
+    }
+    const adminRecord = users.find((u) => u.username === currentUser.username);
+    if (!adminRecord?.passwordHash || !adminRecord?.passwordSalt) {
+      return { ok: false, error: 'No se pudo verificar la cuenta actual.' };
+    }
+    const adminVerified = await verifyPasswordHash(
+      currentAdminPassword,
+      adminRecord.passwordHash,
+      adminRecord.passwordSalt,
+      adminRecord.passwordIterations
+    );
+    if (!adminVerified) {
+      return {
+        ok: false,
+        error: isSuperAdminRole(currentUser.role)
+          ? 'La contraseña actual del Super Usuario es incorrecta.'
+          : 'Tu contraseña actual de Administrador es incorrecta.',
+      };
+    }
+
+    const { hash, salt, iterations } = await hashPasswordWithSalt(newPass);
+    const updatedUsers = users.map((u) => {
+      if (u.username !== username) return u;
+      const { password: _unused, ...cleanUser } = u;
+      return { ...cleanUser, passwordHash: hash, passwordSalt: salt, passwordIterations: iterations };
+    });
     setUsers(updatedUsers);
     try {
       localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(updatedUsers));
     } catch (e) {
       console.error(e);
     }
+    return { ok: true };
   };
 
   // Handler: Add Special Style
@@ -677,76 +1149,489 @@ export default function App() {
     setSpecialStyles((prev) => [...prev, { id, name, isSpecial: true, description }]);
   };
 
-  // If no user is logged in, show the Login Screen
-  if (!currentUser) {
+  // If no user is logged in and not in Guest Preview Sandbox, show the redesigned landing + login page
+  if (!currentUser && !isGuestPreview) {
     return (
       <LoginView
-        users={users}
-        onLoginSuccess={handleLoginSuccess}
+        onAuthenticate={handleAuthenticate}
+        onEnterPreview={handleEnterGuestPreview}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        brandName={config.brandName || 'SWIMCONTROL'}
         competitionName={config.name}
         logoUrl={config.logoLogin}
+        heroImageUrl={config.heroImageUrl}
+        day1Name={config.day1Name}
+        day2Name={config.day2Name}
+        sessionExpiredNotice={sessionExpiredNotice}
       />
     );
   }
 
-  // Check if real authenticated session is Administrator
-  const isActualAdmin = currentUser.role === 'admin';
+  // Isolated Guest Preview Sandbox Mode (ZERO real data exposed; ephemeral interactive test environment)
+  if (!currentUser && isGuestPreview) {
+    const guestUser: UserAccount = {
+      username: 'vista-previa',
+      name: 'Vista Previa (Prueba)',
+      role: 'admin',
+    };
+    const guestTab = activeTab === 'sql' || activeTab === 'config' ? 'dashboard' : activeTab;
+
+    const handleSandboxAddSwimmer = (newSwimmer: Swimmer) => {
+      const updated = [newSwimmer, ...sandboxSwimmers];
+      setSandboxSwimmers(updated);
+      const { gits: nextGits } = generateCompetitionGits(updated, true);
+      setSandboxGits(nextGits);
+      const isProf = newSwimmer.type === 'profesor';
+      const newRec: ReceptionRecord = {
+        id: `preview-rec-${newSwimmer.id}`,
+        swimmerId: newSwimmer.id,
+        swimmerNumber: newSwimmer.number,
+        swimmerName: `${newSwimmer.firstName} ${newSwimmer.lastName}`,
+        age: newSwimmer.age,
+        gender: newSwimmer.gender,
+        type: newSwimmer.type,
+        braceletCode: isProf ? `PROF-${String(newSwimmer.number).padStart(2, '0')}` : `PRU-${100 + newSwimmer.number}`,
+        checkedIn: false,
+        kitDelivered: false,
+        kitItems: {
+          siliconeCap: false,
+          credentialsBadge: false,
+          poolAccessWristband: false,
+          timingChipOrTattoo: false,
+        },
+        paymentStatus: isProf ? 'exento_profesor' : 'pagado',
+        paymentAmount: isProf ? 0 : 450,
+        medicalWaiverSigned: true,
+        emergencyContactName: 'Prueba',
+        emergencyContactPhone: '000-0000',
+      };
+      setSandboxReception((prev) => [newRec, ...prev]);
+    };
+
+    const handleSandboxUpdateSwimmer = (updatedSwimmer: Swimmer) => {
+      const updated = sandboxSwimmers.map((s) => (s.id === updatedSwimmer.id ? updatedSwimmer : s));
+      setSandboxSwimmers(updated);
+      const { gits: nextGits } = generateCompetitionGits(updated, true);
+      setSandboxGits(nextGits);
+    };
+
+    const handleSandboxDeleteSwimmer = (id: string) => {
+      const updated = sandboxSwimmers.filter((s) => s.id !== id);
+      setSandboxSwimmers(updated);
+      const { gits: nextGits } = generateCompetitionGits(updated, true);
+      setSandboxGits(nextGits);
+    };
+
+    const handleSandboxAttendance = (gitId: string, swimmerId: string, status: AttendanceStatus) => {
+      setSandboxGits((prev) =>
+        prev.map((git) =>
+          git.id !== gitId
+            ? git
+            : {
+                ...git,
+                lanes: git.lanes.map((l) =>
+                  l.swimmerId !== swimmerId
+                    ? l
+                    : { ...l, attendance: status, isNS: status === 'ns', officialTime: status === 'ns' ? '' : l.officialTime }
+                ),
+              }
+        )
+      );
+    };
+
+    const handleSandboxTime = (gitId: string, laneNumber: number, timeStr: string, isNS: boolean) => {
+      setSandboxGits((prev) =>
+        prev.map((git) =>
+          git.id !== gitId
+            ? git
+            : {
+                ...git,
+                lanes: git.lanes.map((l) =>
+                  l.lane !== laneNumber
+                    ? l
+                    : {
+                        ...l,
+                        officialTime: isNS ? '' : timeStr,
+                        isNS,
+                        attendance: isNS ? 'ns' : l.attendance === 'ns' ? 'presente' : l.attendance,
+                        updatedAt: new Date().toISOString(),
+                      }
+                ),
+              }
+        )
+      );
+    };
+
+    const handleSandboxMove = (swimmerId: string, sourceGitId: string, targetGitId: string, targetLane: number) => {
+      const res = moveSwimmerBetweenGits(sandboxGits, swimmerId, sourceGitId, targetGitId, targetLane);
+      if (!res.moved || res.movedLane === null) return;
+      setSandboxGits(res.gits);
+      setSandboxActiveGitId((prev) => resolveActiveGitId(res.gits, prev));
+      setSandboxLiveChange({
+        id: `sb-move-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        targetGitId,
+        targetGitName: res.targetGitName,
+        sourceGitName: res.sourceGitName,
+        affectedLanes: [res.movedLane],
+        message: `${res.movedSwimmerName} movido de ${res.sourceGitName} a ${res.targetGitName} (Carril ${res.movedLane}).`,
+      });
+    };
+
+    const handleSandboxConsolidate = (sourceGitId: string, targetGitId: string) => {
+      const res = consolidateGitIntoTarget(sandboxGits, sourceGitId, targetGitId);
+      if (res.movedCount === 0) return;
+      setSandboxGits(res.gits);
+      setSandboxActiveGitId((prev) => resolveActiveGitId(res.gits, prev));
+      setSandboxLiveChange({
+        id: `sb-cons-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        targetGitId,
+        targetGitName: res.targetGitName,
+        sourceGitName: res.sourceGitName,
+        affectedLanes: res.affectedLanes,
+        message: `${res.sourceGitName} consolidado en ${res.targetGitName}.`,
+      });
+    };
+
+    const sandboxConfig: CompetitionConfig = {
+      ...INITIAL_CONFIG,
+      brandName: config.brandName || 'SWIMCONTROL',
+      name: 'Competencia de Prueba (Vista Previa)',
+      logoMain: config.logoMain,
+      logoLogin: config.logoLogin,
+    };
+
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans antialiased selection:bg-sky-500 selection:text-slate-950">
+        {/* Guest Preview Sandbox Banner */}
+        <div
+          className={`px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b sticky top-0 z-50 text-xs sm:text-sm ${
+            theme === 'light'
+              ? 'bg-[#f0f9ff] text-[#0f172a] border-[#bae6fd]'
+              : 'bg-gradient-to-r from-blue-950 via-slate-900 to-sky-950 text-white border-sky-500/40'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Eye className={`w-4 h-4 shrink-0 ${theme === 'light' ? 'text-[#0284c7]' : 'text-sky-400'}`} />
+            <span className={`font-bold ${theme === 'light' ? 'text-[#0369a1]' : 'text-sky-300'}`}>
+              Modo Vista Previa (Prueba)
+            </span>
+            <span className={`hidden sm:inline ${theme === 'light' ? 'text-[#475569]' : 'text-slate-300'}`}>
+              · Entorno vacío sin datos reales. Puedes probar la interfaz; nada se guarda.
+            </span>
+          </div>
+          <BlobButton
+            variant="primary"
+            type="button"
+            onClick={handleExitGuestPreview}
+            className="px-4 py-1.5 rounded-full font-semibold text-xs shadow-sm whitespace-nowrap"
+          >
+            Salir e Iniciar Sesión
+          </BlobButton>
+        </div>
+
+        <Navbar
+          activeTab={guestTab}
+          setActiveTab={setActiveTab}
+          currentUser={guestUser}
+          isGuestPreview={true}
+          onLogout={handleExitGuestPreview}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          brandName={config.brandName || 'SWIMCONTROL'}
+          competitionName={sandboxConfig.name}
+          logoUrl={config.logoMain}
+        />
+
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          {guestTab === 'dashboard' && (
+            <DashboardView
+              swimmers={sandboxSwimmers}
+              gits={sandboxGits}
+              inspection={sandboxInspection}
+              inventory={sandboxInventory}
+              useSpecialGitInterleaved={true}
+              onNavigate={setActiveTab}
+              day1Name={sandboxConfig.day1Name}
+              day2Name={sandboxConfig.day2Name}
+            />
+          )}
+
+          {guestTab === 'participantes' && (
+            <section id="seccion-participantes" aria-label="Sección de Participantes (Prueba)">
+              <ParticipantsView
+                swimmers={sandboxSwimmers}
+                onAddSwimmer={handleSandboxAddSwimmer}
+                onUpdateSwimmer={handleSandboxUpdateSwimmer}
+                onDeleteSwimmer={handleSandboxDeleteSwimmer}
+                canEdit={true}
+                onClearSwimmers={() => {
+                  setSandboxSwimmers([]);
+                  setSandboxGits([]);
+                  setSandboxReception([]);
+                }}
+                athleteHistory={[]}
+              />
+            </section>
+          )}
+
+          {guestTab === 'recepcion' && (
+            <section id="seccion-recepcion" aria-label="Sección de Recepción y Kits (Prueba)">
+              <ReceptionView
+                records={sandboxReception}
+                onUpdateRecord={(rec) => setSandboxReception((prev) => prev.map((r) => (r.id === rec.id ? rec : r)))}
+                audienceTickets={sandboxTickets}
+                onAddAudienceTicket={(t) => setSandboxTickets((prev) => [t, ...prev])}
+                swimmers={sandboxSwimmers}
+                canEdit={true}
+                onAddSwimmer={handleSandboxAddSwimmer}
+                athleteHistory={[]}
+              />
+            </section>
+          )}
+
+          {guestTab === 'series' && (
+            <section id="seccion-series" aria-label="Sección de Series y GITs (Prueba)">
+              <SeriesView
+                gits={sandboxGits}
+                useSpecialGitInterleaved={true}
+                onToggleSpecialInterleaved={() => {}}
+                onRegenerateGits={() => {
+                  const next = generateCompetitionGits(sandboxSwimmers, true).gits;
+                  setSandboxGits(next);
+                  setSandboxActiveGitId(resolveActiveGitId(next, null));
+                }}
+                onMoveSwimmer={handleSandboxMove}
+                onConsolidateGit={handleSandboxConsolidate}
+                activeMeetGitId={resolveActiveGitId(sandboxGits, sandboxActiveGitId)}
+                liveLaneChange={sandboxLiveChange}
+                onDismissLiveLaneChange={() => setSandboxLiveChange(null)}
+                canEdit={true}
+                swimmers={sandboxSwimmers}
+              />
+            </section>
+          )}
+
+          {guestTab === 'asistencia' && (
+            <section id="seccion-asistencia" aria-label="Sección de Asistencia (Prueba)">
+              <AttendanceView gits={sandboxGits} onUpdateAttendance={handleSandboxAttendance} canEdit={true} />
+            </section>
+          )}
+
+          {guestTab === 'cronos' && (
+            <section id="seccion-cronos" aria-label="Sección de Cronómetros (Prueba)">
+              <ChronometerView
+                currentUser={guestUser}
+                gits={sandboxGits}
+                onSaveOfficialTime={handleSandboxTime}
+                canOperateAllLanes={true}
+                activeMeetGitId={resolveActiveGitId(sandboxGits, sandboxActiveGitId)}
+                onAdvanceActiveGit={() => {
+                  const safeId = resolveActiveGitId(sandboxGits, sandboxActiveGitId);
+                  const nextId = getNextNonEmptyGitId(sandboxGits, safeId);
+                  if (nextId) setSandboxActiveGitId(nextId);
+                }}
+                onStartFreshLiveMeet={() => {
+                  const cleared = resetMeetTimesForLiveRun(sandboxGits);
+                  setSandboxGits(cleared);
+                  setSandboxActiveGitId(resolveActiveGitId(cleared, null));
+                }}
+                liveLaneChange={sandboxLiveChange}
+                onDismissLiveLaneChange={() => setSandboxLiveChange(null)}
+              />
+            </section>
+          )}
+
+          {guestTab === 'resultados' && (
+            <section id="seccion-resultados" aria-label="Sección de Resultados Oficiales (Prueba)">
+              <ResultsView gits={sandboxGits} />
+            </section>
+          )}
+
+          {guestTab === 'microfono' && (
+            <section id="seccion-microfono" aria-label="Sección de Micrófono (Prueba)">
+              <AnnouncerView
+                gits={sandboxGits}
+                onSaveOfficialTime={handleSandboxTime}
+                activeMeetGitId={resolveActiveGitId(sandboxGits, sandboxActiveGitId)}
+              />
+            </section>
+          )}
+
+          {guestTab === 'reportes' && (
+            <section id="seccion-reportes" aria-label="Sección de Programas y Reportes (Prueba)">
+              <ProgramReportsView config={sandboxConfig} gits={sandboxGits} />
+            </section>
+          )}
+
+          {guestTab === 'historial' && (
+            <section id="seccion-historial" aria-label="Sección de Historial (Prueba)">
+              <HistoryCompetitionsView
+                pastCompetitions={sandboxPastCompetitions}
+                onArchiveCurrentMeet={(name, type, notes) => {
+                  setSandboxPastCompetitions((prev) => [
+                    {
+                      id: `preview-past-${Date.now()}`,
+                      name,
+                      date: new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'short', day: 'numeric' }),
+                      type,
+                      poolName: sandboxInspection.poolName,
+                      totalParticipants: sandboxSwimmers.length,
+                      competitorsCount: sandboxSwimmers.filter((s) => s.type === 'competidor').length,
+                      professorsCount: sandboxSwimmers.filter((s) => s.type === 'profesor').length,
+                      totalGits: sandboxGits.length,
+                      recordedTimesCount: 0,
+                      summaryBestTimes: [],
+                      notes,
+                    },
+                    ...prev,
+                  ]);
+                }}
+                onAddPastCompetition={(m) => setSandboxPastCompetitions((prev) => [m, ...prev])}
+                currentSwimmers={sandboxSwimmers}
+                currentGits={sandboxGits}
+                currentMeetName={sandboxConfig.name}
+                athleteHistory={[]}
+                canEdit={true}
+              />
+            </section>
+          )}
+
+          {guestTab === 'mantenimiento' && (
+            <section id="seccion-mantenimiento" aria-label="Sección de Mantenimiento (Prueba)">
+              <MaintenanceView
+                equipment={sandboxEquipment}
+                onUpdateEquipment={setSandboxEquipment}
+                orders={sandboxOrders}
+                onUpdateOrders={setSandboxOrders}
+                canEdit={true}
+              />
+            </section>
+          )}
+
+          {guestTab === 'chequeo' && (
+            <section id="seccion-chequeo" aria-label="Sección de Chequeo de Alberca (Prueba)">
+              <PoolInspectionView
+                inspection={sandboxInspection}
+                onUpdateInspection={setSandboxInspection}
+                canEdit={true}
+              />
+            </section>
+          )}
+
+          {guestTab === 'inventario' && (
+            <section id="seccion-inventario" aria-label="Sección de Inventario (Prueba)">
+              <InventoryView
+                inventory={sandboxInventory}
+                onUpdateInventory={setSandboxInventory}
+                discardedItems={sandboxDiscarded}
+                onUpdateDiscardedItems={setSandboxDiscarded}
+                canEdit={true}
+              />
+            </section>
+          )}
+        </main>
+
+        <Footer
+          brandName={config.brandName || 'SWIMCONTROL'}
+          logoUrl={config.logoMain}
+          competitionName={sandboxConfig.name}
+          day1Name={sandboxConfig.day1Name}
+          day2Name={sandboxConfig.day2Name}
+          currentUser={guestUser}
+          onNavigateTab={setActiveTab}
+        />
+      </div>
+    );
+  }
+
+  // Check if real authenticated session is Super Usuario or Administrator
+  const isActualSuperAdmin = isSuperAdminRole(currentUser!.role);
+  const isActualAdmin = isAdminRole(currentUser!.role);
   const isPreviewMode = isActualAdmin && previewUser !== null;
-  const effectiveUser = isPreviewMode && previewUser ? previewUser : currentUser;
+  const effectiveUser = isPreviewMode && previewUser ? previewUser : currentUser!;
   const effectiveRole = effectiveUser.role;
 
-  // Permissions check strictly by role (or previewed role)
-  const isAdmin = !isPreviewMode && effectiveRole === 'admin';
+  // Permissions check strictly by effective role (only Super Usuario outside preview can manage other passwords)
+  const isSuperAdmin = !isPreviewMode && isSuperAdminRole(effectiveRole);
+  const isAdmin = isAdminRole(effectiveRole);
   const isOficina = effectiveRole === 'oficina';
   const isRecepcion = effectiveRole === 'recepcion';
   const isMantenimiento = effectiveRole === 'mantenimiento';
   const isMicrofono = effectiveRole === 'microfono';
   const isCrono = effectiveRole.startsWith('crono');
 
-  // Verify tab permission for effective role; fallback if tab is forbidden
-  let effectiveTab = activeTab;
-  if (isCrono && activeTab !== 'cronos' && activeTab !== 'resultados') {
+  // Verify tab permission for effective role; fallback if tab is forbidden or disabled
+  let effectiveTab = activeTab === 'sql' ? 'dashboard' : activeTab;
+  if (isCrono && effectiveTab !== 'cronos' && effectiveTab !== 'resultados') {
     effectiveTab = 'cronos';
-  } else if (isMicrofono && activeTab !== 'microfono' && activeTab !== 'series' && activeTab !== 'resultados') {
+  } else if (isMicrofono && effectiveTab !== 'microfono' && effectiveTab !== 'series' && effectiveTab !== 'resultados') {
     effectiveTab = 'microfono';
-  } else if (isRecepcion && activeTab !== 'recepcion' && activeTab !== 'participantes' && activeTab !== 'series' && activeTab !== 'resultados') {
+  } else if (isRecepcion && effectiveTab !== 'recepcion' && effectiveTab !== 'participantes' && effectiveTab !== 'series' && effectiveTab !== 'resultados') {
     effectiveTab = 'recepcion';
-  } else if (isMantenimiento && activeTab !== 'mantenimiento' && activeTab !== 'chequeo' && activeTab !== 'inventario') {
+  } else if (isMantenimiento && effectiveTab !== 'mantenimiento' && effectiveTab !== 'chequeo' && effectiveTab !== 'inventario') {
     effectiveTab = 'mantenimiento';
-  } else if (isOficina && (activeTab === 'config' || activeTab === 'chequeo' || activeTab === 'mantenimiento' || activeTab === 'inventario' || activeTab === 'sql' || activeTab === 'cronos' || activeTab === 'dashboard')) {
+  } else if (isOficina && (effectiveTab === 'config' || effectiveTab === 'chequeo' || effectiveTab === 'mantenimiento' || effectiveTab === 'inventario' || effectiveTab === 'cronos' || effectiveTab === 'dashboard')) {
     effectiveTab = 'asistencia';
   }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-slate-950">
-      {/* Administrator Preview Mode Persistent Banner */}
+      {/* Administrator Preview Mode Compact Floating Card */}
       {isPreviewMode && previewUser && (
-        <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-orange-700 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-lg border-b border-amber-400/50 sticky top-0 z-50 text-xs sm:text-sm">
-          <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white"></span>
-            </span>
-            <span className="font-black tracking-wider uppercase text-amber-200">
-              Modo Vista Previa de Administrador:
-            </span>
-            <span className="text-amber-100">
-              Estás visualizando el sistema como <strong className="text-white underline underline-offset-2">{previewUser.name}</strong> ({previewUser.role.toUpperCase()}{previewUser.lane ? ` - Carril ${previewUser.lane}` : ''})
+        <aside
+          aria-label="Modo vista previa de administrador"
+          className={`fixed bottom-5 right-5 z-50 print:hidden w-[256px] rounded-2xl p-3.5 border backdrop-blur-md transition-all ${
+            theme === 'light'
+              ? 'bg-[#ffffff]/95 border-[#cbd5e1] text-[#0f172a] shadow-[0_14px_32px_-10px_rgba(15,23,42,0.18)]'
+              : 'bg-[#0b1222]/95 border-[#1e293b] text-[#f8fafc] shadow-[0_16px_36px_-10px_rgba(0,0,0,0.75)]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+              </span>
+              <Eye className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-[#d97706]' : 'text-[#fbbf24]'}`} />
+              <span className={`text-[10px] font-bold uppercase tracking-wider truncate ${
+                theme === 'light' ? 'text-[#b45309]' : 'text-[#fbbf24]'
+              }`}>
+                {isActualSuperAdmin ? 'Vista Previa Super' : 'Vista Previa Admin'}
+              </span>
+            </div>
+            <span className={`text-[10px] font-medium shrink-0 ${
+              theme === 'light' ? 'text-[#059669]' : 'text-[#34d399]'
+            }`}>
+              ● Activa
             </span>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] text-amber-200 hidden md:inline">
-              ✓ Tu sesión de Administrador sigue activa
-            </span>
-            <button
-              onClick={handleExitPreview}
-              className="px-3 py-1.5 bg-slate-950 hover:bg-slate-900 text-amber-300 hover:text-white rounded-lg font-bold text-xs border border-amber-400/60 shadow-md transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-            >
-              <Shield className="w-3.5 h-3.5 text-amber-400" />
-              <span>Volver a Mi Panel de Administrador</span>
-            </button>
+
+          <div className="mb-3">
+            <p className={`text-xs font-bold truncate ${
+              theme === 'light' ? 'text-[#0f172a]' : 'text-[#ffffff]'
+            }`}>
+              {previewUser.name}
+            </p>
+            <p className={`text-[11px] truncate ${
+              theme === 'light' ? 'text-[#64748b]' : 'text-[#94a3b8]'
+            }`}>
+              Rol: {previewUser.role.toUpperCase()}{previewUser.lane ? ` · Carril ${previewUser.lane}` : ''}
+            </p>
           </div>
-        </div>
+
+          <BlobButton
+            variant="primary"
+            type="button"
+            onClick={handleExitPreview}
+            className="w-full py-1.5 px-3 rounded-xl text-xs font-semibold shadow-sm"
+          >
+            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <span>Volver a Mi Panel</span>
+          </BlobButton>
+        </aside>
       )}
 
       {/* Top Navbar */}
@@ -755,19 +1640,22 @@ export default function App() {
         setActiveTab={setActiveTab}
         currentUser={effectiveUser}
         isActualAdmin={isActualAdmin}
+        isActualSuperAdmin={isActualSuperAdmin}
         isPreviewMode={isPreviewMode}
         previewUser={previewUser}
         onSelectPreviewUser={handleSelectPreviewUser}
         onExitPreview={handleExitPreview}
         allUsers={isActualAdmin ? users : undefined}
         onLogout={handleLogout}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        brandName={config.brandName || 'SWIMCONTROL'}
         competitionName={config.name}
         logoUrl={config.logoMain}
-        onOpenLogoModal={isActualAdmin ? () => setIsLogoModalOpen(true) : undefined}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {effectiveTab === 'dashboard' && isAdmin && (
           <DashboardView
             swimmers={swimmers}
@@ -784,150 +1672,179 @@ export default function App() {
         )}
 
         {effectiveTab === 'participantes' && (isAdmin || isOficina || isRecepcion) && (
-          <ParticipantsView
-            swimmers={swimmers}
-            onAddSwimmer={handleAddSwimmer}
-            onUpdateSwimmer={handleUpdateSwimmer}
-            onDeleteSwimmer={handleDeleteSwimmer}
-            canEdit={isAdmin || isOficina || isRecepcion} // Admin, Oficina and Reception can register/edit participants
-            onClearSwimmers={handleClearCompetitorsAndTimes}
-            onLoadDemoSwimmers={handleLoadDemoCompetitors}
-            athleteHistory={athleteHistory}
-          />
+          <section id="seccion-participantes" aria-label="Sección de Participantes">
+            <ParticipantsView
+              swimmers={swimmers}
+              onAddSwimmer={handleAddSwimmer}
+              onUpdateSwimmer={handleUpdateSwimmer}
+              onDeleteSwimmer={handleDeleteSwimmer}
+              canEdit={isAdmin || isOficina || isRecepcion}
+              onClearSwimmers={handleClearCompetitorsAndTimes}
+              onLoadDemoSwimmers={handleLoadDemoCompetitors}
+              athleteHistory={athleteHistory}
+            />
+          </section>
         )}
 
         {effectiveTab === 'recepcion' && (isAdmin || isOficina || isRecepcion) && (
-          <ReceptionView
-            records={receptionRecords}
-            onUpdateRecord={handleUpdateReceptionRecord}
-            audienceTickets={audienceTickets}
-            onAddAudienceTicket={handleAddAudienceTicket}
-            swimmers={swimmers}
-            canEdit={isAdmin || isOficina || isRecepcion}
-            onAddSwimmer={handleAddSwimmer}
-            athleteHistory={athleteHistory}
-          />
+          <section id="seccion-recepcion" aria-label="Sección de Recepción y Kits">
+            <ReceptionView
+              records={receptionRecords}
+              onUpdateRecord={handleUpdateReceptionRecord}
+              audienceTickets={audienceTickets}
+              onAddAudienceTicket={handleAddAudienceTicket}
+              swimmers={swimmers}
+              canEdit={isAdmin || isOficina || isRecepcion}
+              onAddSwimmer={handleAddSwimmer}
+              athleteHistory={athleteHistory}
+            />
+          </section>
         )}
 
         {effectiveTab === 'series' && (isAdmin || isOficina || isMicrofono || isRecepcion) && (
-          <SeriesView
-            gits={gits}
-            useSpecialGitInterleaved={config.useSpecialGitInterleaved}
-            onToggleSpecialInterleaved={handleToggleSpecialInterleaved}
-            onRegenerateGits={handleRegenerateGits}
-            onMoveSwimmer={handleMoveSwimmer}
-            canEdit={isAdmin || isOficina} // Admin and Oficina can reassign GITs and change lanes
-            swimmers={swimmers}
-          />
+          <section id="seccion-series" aria-label="Sección de Series y GITs">
+            <SeriesView
+              gits={gits}
+              useSpecialGitInterleaved={config.useSpecialGitInterleaved}
+              onToggleSpecialInterleaved={handleToggleSpecialInterleaved}
+              onRegenerateGits={handleRegenerateGits}
+              onMoveSwimmer={handleMoveSwimmer}
+              onConsolidateGit={handleConsolidateGit}
+              activeMeetGitId={resolveActiveGitId(gits, activeMeetGitId)}
+              liveLaneChange={liveLaneChange}
+              onDismissLiveLaneChange={handleDismissLiveLaneChange}
+              canEdit={isAdmin || isOficina}
+              swimmers={swimmers}
+            />
+          </section>
         )}
 
         {effectiveTab === 'asistencia' && (isAdmin || isOficina) && (
-          <AttendanceView
-            gits={gits}
-            onUpdateAttendance={handleUpdateAttendance}
-            canEdit={isAdmin || isOficina}
-          />
+          <section id="seccion-asistencia" aria-label="Sección de Asistencia">
+            <AttendanceView
+              gits={gits}
+              onUpdateAttendance={handleUpdateAttendance}
+              canEdit={isAdmin || isOficina}
+            />
+          </section>
         )}
 
         {effectiveTab === 'cronos' && (isAdmin || isCrono) && (
-          <ChronometerView
-            currentUser={effectiveUser}
-            gits={gits}
-            onSaveOfficialTime={handleSaveOfficialTime}
-            canOperateAllLanes={isAdmin} // Cronos only can operate their assigned lane!
-          />
+          <section id="seccion-cronos" aria-label="Sección de Cronómetros">
+            <ChronometerView
+              currentUser={effectiveUser}
+              gits={gits}
+              onSaveOfficialTime={handleSaveOfficialTime}
+              canOperateAllLanes={isAdmin}
+              activeMeetGitId={resolveActiveGitId(gits, activeMeetGitId)}
+              onAdvanceActiveGit={handleAdvanceActiveGit}
+              onStartFreshLiveMeet={handleStartFreshLiveMeet}
+              liveLaneChange={liveLaneChange}
+              onDismissLiveLaneChange={handleDismissLiveLaneChange}
+            />
+          </section>
         )}
 
-        {effectiveTab === 'resultados' && <ResultsView gits={gits} />}
+        {effectiveTab === 'resultados' && (
+          <section id="seccion-resultados" aria-label="Sección de Resultados Oficiales">
+            <ResultsView gits={gits} />
+          </section>
+        )}
 
         {effectiveTab === 'microfono' && (isAdmin || isMicrofono) && (
-          <AnnouncerView 
-            gits={gits} 
-            onSaveOfficialTime={handleSaveOfficialTime} 
-          />
+          <section id="seccion-microfono" aria-label="Sección de Micrófono">
+            <AnnouncerView
+              gits={gits}
+              onSaveOfficialTime={handleSaveOfficialTime}
+              activeMeetGitId={resolveActiveGitId(gits, activeMeetGitId)}
+            />
+          </section>
         )}
 
         {effectiveTab === 'reportes' && (isAdmin || isOficina) && (
-          <ProgramReportsView config={config} gits={gits} />
+          <section id="seccion-reportes" aria-label="Sección de Programas y Reportes">
+            <ProgramReportsView config={config} gits={gits} />
+          </section>
         )}
 
         {effectiveTab === 'historial' && (isAdmin || isOficina) && (
-          <HistoryCompetitionsView
-            pastCompetitions={pastCompetitions}
-            onArchiveCurrentMeet={handleArchiveCurrentMeet}
-            onAddPastCompetition={handleAddPastCompetition}
-            currentSwimmers={swimmers}
-            currentGits={gits}
-            currentMeetName={config.name}
-            athleteHistory={athleteHistory}
-            canEdit={isAdmin || isOficina}
-          />
+          <section id="seccion-historial" aria-label="Sección de Historial de Competencias">
+            <HistoryCompetitionsView
+              pastCompetitions={pastCompetitions}
+              onArchiveCurrentMeet={handleArchiveCurrentMeet}
+              onAddPastCompetition={handleAddPastCompetition}
+              currentSwimmers={swimmers}
+              currentGits={gits}
+              currentMeetName={config.name}
+              athleteHistory={athleteHistory}
+              canEdit={isAdmin || isOficina}
+            />
+          </section>
         )}
 
         {effectiveTab === 'mantenimiento' && (isAdmin || isMantenimiento) && (
-          <MaintenanceView
-            equipment={equipment}
-            onUpdateEquipment={setEquipment}
-            orders={orders}
-            onUpdateOrders={setOrders}
-            canEdit={isAdmin || isMantenimiento}
-          />
+          <section id="seccion-mantenimiento" aria-label="Sección de Mantenimiento">
+            <MaintenanceView
+              equipment={equipment}
+              onUpdateEquipment={setEquipment}
+              orders={orders}
+              onUpdateOrders={setOrders}
+              canEdit={isAdmin || isMantenimiento}
+            />
+          </section>
         )}
 
         {effectiveTab === 'chequeo' && (isAdmin || isMantenimiento) && (
-          <PoolInspectionView
-            inspection={inspection}
-            onUpdateInspection={setInspection}
-            canEdit={isAdmin || isMantenimiento}
-          />
+          <section id="seccion-chequeo" aria-label="Sección de Chequeo de Alberca">
+            <PoolInspectionView
+              inspection={inspection}
+              onUpdateInspection={setInspection}
+              canEdit={isAdmin || isMantenimiento}
+            />
+          </section>
         )}
 
         {effectiveTab === 'inventario' && (isAdmin || isMantenimiento) && (
-          <InventoryView
-            inventory={inventory}
-            onUpdateInventory={setInventory}
-            discardedItems={discardedItems}
-            onUpdateDiscardedItems={setDiscardedItems}
-            canEdit={isAdmin || isMantenimiento}
-          />
+          <section id="seccion-inventario" aria-label="Sección de Inventario">
+            <InventoryView
+              inventory={inventory}
+              onUpdateInventory={setInventory}
+              discardedItems={discardedItems}
+              onUpdateDiscardedItems={setDiscardedItems}
+              canEdit={isAdmin || isMantenimiento}
+            />
+          </section>
         )}
 
-        {effectiveTab === 'sql' && isAdmin && <SqlExportView swimmers={swimmers} />}
-
         {effectiveTab === 'config' && isAdmin && (
-          <ConfigView
-            config={config}
-            onUpdateConfig={setConfig}
-            users={users}
-            onUpdateUserPassword={handleUpdateUserPassword}
-            canEdit={isAdmin}
-            specialStyles={specialStyles}
-            onAddSpecialStyle={handleAddSpecialStyle}
-            onClearSwimmers={handleClearCompetitorsAndTimes}
-            onLoadDemoSwimmers={handleLoadDemoCompetitors}
-          />
+          <section id="seccion-config" aria-label="Sección de Configuración">
+            <ConfigView
+              config={config}
+              onUpdateConfig={setConfig}
+              users={users}
+              currentUser={effectiveUser}
+              canManageOtherPasswords={isSuperAdmin}
+              onUpdateUserPassword={handleUpdateUserPassword}
+              canEdit={isAdmin}
+              specialStyles={specialStyles}
+              onAddSpecialStyle={handleAddSpecialStyle}
+              onClearSwimmers={handleClearCompetitorsAndTimes}
+              onLoadDemoSwimmers={handleLoadDemoCompetitors}
+            />
+          </section>
         )}
       </main>
 
-      {/* Semantic Footer with 6 Lanes Status, Schedule, DB Indicator and Navigation */}
+      {/* Semantic Footer with 6 Lanes Status, Schedule and Navigation */}
       <Footer
+        brandName={config.brandName || 'SWIMCONTROL'}
+        logoUrl={config.logoMain}
         competitionName={config.name}
         day1Name={config.day1Name}
         day2Name={config.day2Name}
         currentUser={effectiveUser}
         onNavigateTab={setActiveTab}
       />
-
-      {/* Global Logo Modal (Only accessible to Administrator) */}
-      {isActualAdmin && (
-        <LogoModal
-          isOpen={isLogoModalOpen}
-          onClose={() => setIsLogoModalOpen(false)}
-          currentLogo={config.logoMain}
-          onSaveLogo={handleSaveLogo}
-          competitionName={config.name}
-        />
-      )}
     </div>
   );
 }

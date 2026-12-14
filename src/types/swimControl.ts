@@ -3,6 +3,7 @@ export type Gender = 'mujer' | 'hombre' | 'mixto';
 export type AttendanceStatus = 'pendiente' | 'presente' | 'ns';
 
 export type UserRole = 
+  | 'superadmin'
   | 'admin' 
   | 'oficina' 
   | 'microfono' 
@@ -20,7 +21,10 @@ export interface UserAccount {
   name: string;
   role: UserRole;
   lane?: number; // 1 to 6 for crono1..crono6
-  password: string;
+  password?: string;
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordIterations?: number;
 }
 
 export interface SwimmerStyleEntry {
@@ -43,6 +47,7 @@ export interface Swimmer {
 }
 
 export interface CompetitionConfig {
+  brandName?: string;
   name: string;
   day1Date: string;
   day2Date: string;
@@ -54,6 +59,7 @@ export interface CompetitionConfig {
   useSpecialGitInterleaved: boolean;
   logoLogin: string;
   logoMain: string;
+  heroImageUrl?: string;
 }
 
 export interface SwimEvent {

@@ -1,8 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="es" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
     <title>SwimControl - Sistema de Competencias de Natación, Chequeo de Alberca e Inventario</title>
     <meta name="description" content="Sistema web profesional para administrar competencias de natación de dos días con 6 carriles, series y GITs intercalados, 6 cronos, pase de lista, chequeo técnico de alberca e inventario." />
     <meta property="og:title" content="SwimControl - Sistema de Competencias de Natación, Chequeo de Alberca e Inventario" />
@@ -10,6 +15,12 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/logo-swimcontrol.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased">
     <div id="root"></div>

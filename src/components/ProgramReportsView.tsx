@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { CompetitionConfig, GIT } from '../types/swimControl';
 import { calculateGitRanks } from '../utils/swimMeetEngine';
+import { downloadProgramOrResultsPdf } from '../utils/pdfGenerator';
+import { FizzyDownloadButton } from './AnimatedButtons';
 import { 
   FileText, 
   Printer, 
@@ -25,7 +27,47 @@ export const ProgramReportsView: React.FC<ProgramReportsViewProps> = ({ config, 
   const dayGits = gits.filter((g) => g.day === selectedDay);
 
   const handlePrint = () => {
-    window.print();
+    downloadProgramOrResultsPdf({
+      config,
+      gits,
+      selectedDay,
+      reportType,
+    });
+  };
+
+  const handleDownloadCsv = () => {
+    const headers = ['Jornada', 'Serie', 'Prueba', 'Carril', 'Participante', 'Tipo', 'Tiempo Inscripción', 'Tiempo Oficial', 'Estado'];
+    const rows: string[][] = [];
+    dayGits.forEach((git) => {
+      git.lanes.forEach((lane) => {
+        rows.push([
+          `Día ${git.day}`,
+          git.gitName,
+          git.styleName,
+          `Carril ${lane.lane}`,
+          lane.swimmerName,
+          lane.swimmerType === 'profesor' ? 'Profesor' : 'Competidor',
+          lane.entryTime || '00:00.00',
+          lane.officialTime || '',
+          lane.isNS ? 'NS' : lane.attendance,
+        ]);
+      });
+    });
+
+    const escapeCell = (val: string) => `"${String(val).replace(/"/g, '""')}"`;
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\r\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `swimcontrol-${reportType}-dia${selectedDay}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -39,16 +81,26 @@ export const ProgramReportsView: React.FC<ProgramReportsViewProps> = ({ config, 
               Generador de Programas y Reportes Oficiales
             </h2>
             <p className="text-xs text-slate-400">
-              Documentos federativos separados por jornada: <strong className="text-white">Día 1</strong> y <strong className="text-white">Día 2</strong> (sin mezclar). Listos para imprimir o guardar como PDF.
+              Documentos federativos separados por jornada: <strong className="text-white">Día 1</strong> y <strong className="text-white">Día 2</strong> (sin mezclar). Listos para descargar en CSV o guardar como PDF.
             </p>
           </div>
 
-          <button
-            onClick={handlePrint}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 font-bold text-sm text-white shadow-lg shadow-cyan-600/30 transition cursor-pointer"
-          >
-            <Printer className="w-4 h-4" /> Imprimir / Guardar en PDF
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <FizzyDownloadButton
+              label="Descargar CSV"
+              downloadingLabel="Generando CSV"
+              doneLabel="CSV descargado"
+              onDownload={handleDownloadCsv}
+              icon={<Download className="w-4 h-4 shrink-0 text-sky-400" />}
+            />
+            <FizzyDownloadButton
+              label="Guardar en PDF"
+              downloadingLabel="Preparando PDF"
+              doneLabel="PDF listo"
+              onDownload={handlePrint}
+              icon={<Printer className="w-4 h-4 shrink-0 text-cyan-400" />}
+            />
+          </div>
         </div>
 
         {/* Filters */}
@@ -104,7 +156,7 @@ export const ProgramReportsView: React.FC<ProgramReportsViewProps> = ({ config, 
       </div>
 
       {/* Printable Document Container */}
-      <div className="bg-white text-slate-900 rounded-2xl p-6 sm:p-10 shadow-2xl border border-slate-300 max-w-5xl mx-auto print:shadow-none print:border-none print:p-0 print:m-0">
+      <div className="print-paper-sheet bg-white text-slate-900 rounded-2xl p-6 sm:p-10 shadow-2xl border border-slate-300 max-w-5xl mx-auto print:shadow-none print:border-none print:p-0 print:m-0">
         {/* Meet Document Header */}
         <div className="border-b-2 border-slate-900 pb-4 mb-6">
           <div className="flex items-center justify-between">
@@ -182,8 +234,8 @@ export const ProgramReportsView: React.FC<ProgramReportsViewProps> = ({ config, 
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                     <tr>
-                      {reportType === 'resultados' && <th className="py-2 px-3 w-16">Lugar</th>}
-                      <th className="py-2 px-3 w-16">Carril</th>
+                      {reportType === 'resultados' && <th className="py-2 px-3 w-16 whitespace-nowrap">Lugar</th>}
+                      <th className="py-2 px-3 w-24 whitespace-nowrap">Carril</th>
                       <th className="py-2 px-3">Participante</th>
                       <th className="py-2 px-3 w-16">Edad</th>
                       <th className="py-2 px-3 w-28">Tipo</th>

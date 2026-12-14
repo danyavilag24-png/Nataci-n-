@@ -45,6 +45,7 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'competidor' | 'profesor'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'mujer' | 'hombre'>('all');
+  const [confirmClearSwimmers, setConfirmClearSwimmers] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSwimmer, setEditingSwimmer] = useState<Swimmer | null>(null);
 
@@ -280,17 +281,37 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
           )}
 
           {canEdit && onClearSwimmers && swimmers.length > 0 && (
-            <button
-              onClick={() => {
-                if (window.confirm('¿Deseas limpiar todos los competidores y sus tiempos? Los estilos e incisos (Crol, Dorso, Pecho, Mariposa, Perrito, Patada) y la configuración se mantendrán intactos.')) {
-                  onClearSwimmers();
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-800 text-rose-300 font-bold text-xs transition cursor-pointer"
-              title="Vaciar tabla de competidores y tiempos"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Limpiar Competidores y Tiempos
-            </button>
+            confirmClearSwimmers ? (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-950/80 border border-rose-700/80">
+                <span className="text-xs font-semibold text-rose-200">¿Limpiar lista?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearSwimmers();
+                    setConfirmClearSwimmers(false);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer"
+                >
+                  Sí, limpiar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearSwimmers(false)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearSwimmers(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-800 text-rose-300 font-bold text-xs transition cursor-pointer"
+                title="Vaciar tabla de competidores y tiempos"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Limpiar Competidores y Tiempos
+              </button>
+            )
           )}
 
           {canEdit && onLoadDemoSwimmers && swimmers.length === 0 && (

@@ -214,11 +214,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setScrapNotes('');
   };
 
-  // Remove discarded record
+  // Remove discarded record (iframe-safe without blocking native dialog)
   const handleDeleteDiscarded = (id: string) => {
-    if (window.confirm('¿Eliminar este registro de material desechado del historial de bajas?')) {
-      onUpdateDiscardedItems(discardedItems.filter((d) => d.id !== id));
-    }
+    onUpdateDiscardedItems(discardedItems.filter((d) => d.id !== id));
   };
 
   const filteredInventory = inventory.filter((item) => {

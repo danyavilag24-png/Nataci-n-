@@ -1,247 +1,383 @@
-import React, { useState } from 'react';
-import { UserAccount } from '../types/swimControl';
-import { 
-  Waves, 
-  Lock, 
-  User, 
-  KeyRound, 
-  ShieldAlert, 
-  ArrowRight, 
-  Timer, 
-  Mic, 
-  ClipboardCheck, 
-  Sparkles,
-  CheckCircle2
+import React, { useState, useRef } from 'react';
+import { BrandLogo } from './BrandLogo';
+import { HeroShowcaseImage } from './HeroShowcaseImage';
+import { BlobButton } from './AnimatedButtons';
+import { ThemeMode } from '../utils/theme';
+import {
+  ShieldAlert,
+  ShieldCheck,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 interface LoginViewProps {
-  users: UserAccount[];
-  onLoginSuccess: (user: UserAccount) => void;
+  onAuthenticate: (
+    username: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onEnterPreview: () => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  brandName?: string;
   competitionName: string;
   logoUrl?: string;
+  heroImageUrl?: string;
+  day1Name?: string;
+  day2Name?: string;
+  sessionExpiredNotice?: string;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
-  users,
-  onLoginSuccess,
-  competitionName,
+  onAuthenticate,
+  onEnterPreview,
+  theme,
+  onToggleTheme,
+  brandName = 'SWIMCONTROL',
   logoUrl,
+  heroImageUrl,
+  sessionExpiredNotice = '',
 }) => {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('Natacion2026!');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const usernameInputRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const isLight = theme === 'light';
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage('');
-
-    const found = users.find(
-      (u) => u.username.toLowerCase() === username.trim().toLowerCase()
-    );
-
-    if (!found) {
-      setErrorMessage(`El usuario "${username}" no está registrado en el sistema.`);
-      return;
+    setIsSubmitting(true);
+    try {
+      const result = await onAuthenticate(username, password);
+      if (!result.ok) {
+        setErrorMessage(result.error || 'No se pudo iniciar sesión.');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-
-    if (found.password !== password) {
-      setErrorMessage('Contraseña incorrecta. (Contraseña inicial: Natacion2026!)');
-      return;
-    }
-
-    onLoginSuccess(found);
-  };
-
-  // Quick switch chips for testing each specific role
-  const handleQuickSelect = (u: UserAccount) => {
-    setUsername(u.username);
-    setPassword(u.password);
-    setErrorMessage('');
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center px-4 py-8 relative overflow-hidden">
-      {/* Background radial glow */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-10 right-10 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
+    <div
+      className={`min-h-screen flex flex-col transition-colors duration-200 ${
+        isLight ? 'bg-[#f8fafc] text-[#0f172a]' : 'bg-[#030816] text-slate-100'
+      }`}
+    >
+      {/* ================================================================= */}
+      {/* NAV SUPERIOR LIMPIA: Marca — Tema — Acceso rápido a Vista Previa  */}
+      {/* ================================================================= */}
+      <header
+        className={`sticky top-0 z-40 backdrop-blur-xl border-b transition-colors ${
+          isLight
+            ? 'bg-[#ffffff]/90 border-[#e2e8f0]'
+            : 'bg-[#030816]/88 border-slate-800/70'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Marca */}
+          <a
+            href="#inicio"
+            className={`flex items-center gap-2.5 text-lg font-extrabold tracking-tight whitespace-nowrap shrink-0 ${
+              isLight ? 'text-[#0f172a]' : 'text-white'
+            }`}
+          >
+            <BrandLogo logoUrl={logoUrl} alt={`Logo ${brandName}`} sizeClass="w-8 h-8" iconClass="w-5 h-5" />
+            <span>{brandName}</span>
+          </a>
 
-      <div className="max-w-md w-full relative z-10 space-y-6">
-        {/* Brand Header */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-700 via-cyan-500 to-sky-400 items-center justify-center shadow-xl shadow-cyan-500/25 ring-4 ring-cyan-500/20 mb-2 overflow-hidden relative">
-            <Waves className="w-9 h-9 text-white absolute inset-0 m-auto" />
-            {logoUrl && (
-              <img 
-                src={logoUrl} 
-                alt="Logo Oficial" 
-                className="w-full h-full object-contain p-1 relative z-10" 
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-            )}
-          </div>
-          <div className="flex items-center justify-center gap-2">
-            <h1 className="text-3xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-white">
-              SWIMCONTROL
-            </h1>
-            <span className="px-2 py-0.5 text-xs font-bold rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
-              6 CARRILES
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 font-medium">
-            {competitionName}
-          </p>
-          <p className="text-[11px] text-cyan-400 font-mono">
-            Sistema Oficial de Gestión de Competencias de Natación
-          </p>
-        </div>
-
-        {/* Login Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl space-y-5">
-          <div className="border-b border-slate-800 pb-3">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Lock className="w-4 h-4 text-cyan-400" />
-              Inicio de Sesión Único
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Ingresa con tu cuenta oficial para acceder a tu panel de rol asignado.
-            </p>
-          </div>
-
-          {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-800 text-rose-300 text-xs font-semibold flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-                <span>Usuario</span>
-                <span className="text-[10px] text-slate-400">admin, oficina, microfono, crono1..6</span>
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white font-mono focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500"
-                  placeholder="ej. admin o crono1"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-                <span>Contraseña</span>
-                <span className="text-[10px] font-mono text-cyan-400">Inicial: Natacion2026!</span>
-              </label>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white font-mono focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500"
-                  placeholder="••••••••••••"
-                />
-              </div>
-            </div>
+          {/* Controles derechos: Modo Claro / Oscuro + Vista Previa */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isLight ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
+              aria-pressed={isLight}
+              title={isLight ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full border text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                isLight
+                  ? 'bg-[#f1f5f9] hover:bg-[#e2e8f0] border-[#cbd5e1] text-[#1e293b]'
+                  : 'bg-slate-900/90 hover:bg-slate-800 border-slate-700/80 text-slate-200'
+              }`}
+            >
+              {isLight ? (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-blue-600" />
+                  <span className="hidden sm:inline">Oscuro</span>
+                </>
+              ) : (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Claro</span>
+                </>
+              )}
+            </button>
 
             <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-sm tracking-wide shadow-lg shadow-cyan-600/30 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+              type="button"
+              onClick={onEnterPreview}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                isLight
+                  ? 'bg-[#ffffff] hover:bg-[#f0f9ff] border-[#7dd3fc] text-[#0369a1] shadow-xs'
+                  : 'bg-slate-900/90 hover:bg-slate-800 border-slate-700/80 text-sky-300 hover:text-white'
+              }`}
             >
-              <span>Acceder al Sistema</span>
-              <ArrowRight className="w-4 h-4" />
+              <Eye className="w-3.5 h-3.5" />
+              <span>Vista Previa</span>
             </button>
-          </form>
+          </div>
+        </div>
+      </header>
 
-          {/* Role Quick Selector chips */}
-          <div className="pt-4 border-t border-slate-800 space-y-2">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-              Probar Cuentas Rápidas por Rol:
-            </span>
+      {/* ================================================================= */}
+      {/* CONTENIDO PRINCIPAL: HERO SPLIT LIMPIO                            */}
+      {/* ================================================================= */}
+      <main className="flex-1 flex items-center relative overflow-hidden">
+        {/* Fondo sutil técnico con cuadrícula tenue y halo azul tras la tarjeta de acceso */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 ${
+            isLight
+              ? 'bg-[radial-gradient(ellipse_at_78%_48%,rgba(14,165,233,0.14),transparent_55%),radial-gradient(ellipse_at_22%_35%,rgba(37,99,235,0.08),transparent_52%)]'
+              : 'bg-[radial-gradient(ellipse_at_78%_48%,rgba(14,165,233,0.16),transparent_55%),radial-gradient(ellipse_at_22%_35%,rgba(37,99,235,0.10),transparent_52%)]'
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 right-0 w-1/2 [background-size:64px_64px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_78%)] ${
+            isLight
+              ? 'opacity-[0.30] [background-image:linear-gradient(to_right,rgba(14,165,233,0.28)_1px,transparent_1px),linear-gradient(to_bottom,rgba(14,165,233,0.28)_1px,transparent_1px)]'
+              : 'opacity-[0.14] [background-image:linear-gradient(to_right,rgba(56,189,248,0.35)_1px,transparent_1px),linear-gradient(to_bottom,rgba(56,189,248,0.35)_1px,transparent_1px)]'
+          }`}
+        />
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => handleQuickSelect(users.find((u) => u.role === 'admin') || users[0])}
-                className="p-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/60 border border-amber-800/80 text-amber-300 font-bold text-left transition cursor-pointer truncate"
-                title="Administrador (Acceso total)"
-              >
-                👑 Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickSelect(users.find((u) => u.role === 'oficina') || users[1])}
-                className="p-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/80 text-emerald-300 font-bold text-left transition cursor-pointer truncate"
-                title="Oficina Mayor (Asistencia y Series)"
-              >
-                📋 Oficina
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickSelect(users.find((u) => u.role === 'recepcion') || users[2])}
-                className="p-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 border border-cyan-800/80 text-cyan-300 font-bold text-left transition cursor-pointer truncate"
-                title="Recepción y Acreditaciones (Check-in y Taquilla)"
-              >
-                🎟️ Recepción
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickSelect(users.find((u) => u.role === 'mantenimiento') || users[3])}
-                className="p-1.5 rounded-lg bg-blue-950/60 hover:bg-blue-900/60 border border-blue-800/80 text-blue-300 font-bold text-left transition cursor-pointer truncate"
-                title="Mantenimiento Técnico (Fosa, Bombas y Caldera)"
-              >
-                🔧 Mantenimiento
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickSelect(users.find((u) => u.role === 'microfono') || users[4])}
-                className="p-1.5 rounded-lg bg-purple-950/60 hover:bg-purple-900/60 border border-purple-800/80 text-purple-300 font-bold text-left transition cursor-pointer truncate sm:col-span-2"
-                title="Micrófono (Lectura y Voceo)"
-              >
-                🎤 Micrófono Oficial
-              </button>
+        <section
+          id="inicio"
+          aria-labelledby="titulo-inicio"
+          className="relative w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Columna Izquierda: Propuesta + Imagen Centrada Estética + Botón Vista Previa */}
+            <div className="lg:col-span-7 flex flex-col items-center text-center space-y-6">
+              <div className="space-y-4 max-w-2xl">
+                <h1
+                  id="titulo-inicio"
+                  className={`text-4xl sm:text-5xl lg:text-[3.35rem] font-extrabold tracking-tight leading-[1.08] [text-wrap:balance] ${
+                    isLight ? 'text-[#0f172a]' : 'text-white'
+                  }`}
+                >
+                  Control integral para competencias de natación
+                </h1>
+                <p
+                  className={`text-base sm:text-lg leading-relaxed max-w-xl mx-auto ${
+                    isLight ? 'text-[#475569]' : 'text-slate-400'
+                  }`}
+                >
+                  La plataforma oficial para gestionar jornadas, series y tiempos en tiempo real.
+                </p>
+              </div>
+
+              {/* Imagen principal centrada y estética (editable por el administrador) */}
+              <div className="w-full max-w-[460px] mx-auto pt-1">
+                <div
+                  className={`rounded-2xl border p-2.5 shadow-2xl ring-1 ${
+                    isLight
+                      ? 'border-[#e2e8f0] bg-[#ffffff] shadow-sky-900/10 ring-black/5'
+                      : 'border-slate-800/90 bg-slate-900/55 shadow-blue-950/60 ring-white/5'
+                  }`}
+                >
+                  <HeroShowcaseImage
+                    imageUrl={heroImageUrl}
+                    alt={`Alberca oficial - ${brandName}`}
+                  />
+                </div>
+              </div>
+
+              {/* Acción de Vista Previa sin datos reales */}
+              <div className="flex flex-col items-center gap-2 pt-1">
+                <BlobButton
+                  type="button"
+                  variant="primary"
+                  onClick={onEnterPreview}
+                  className="px-7 py-3 rounded-full font-semibold text-sm shadow-lg shadow-sky-500/25 whitespace-nowrap"
+                >
+                  <span>Vista Previa</span>
+                  <ArrowRight className="w-4 h-4" />
+                </BlobButton>
+                <span className={`text-xs ${isLight ? 'text-[#64748b]' : 'text-slate-500'}`}>
+                  Explora la aplicación en modo prueba sin mostrar datos reales
+                </span>
+              </div>
             </div>
 
-            {/* 6 Chronos buttons */}
-            <div className="pt-1">
-              <span className="text-[10px] text-slate-400 block mb-1">Cronometristas de Carril:</span>
-              <div className="grid grid-cols-6 gap-1">
-                {[1, 2, 3, 4, 5, 6].map((l) => {
-                  const cronoUser = users.find((u) => u.username === `crono${l}`);
-                  return (
-                    <button
-                      key={l}
-                      type="button"
-                      onClick={() => cronoUser && handleQuickSelect(cronoUser)}
-                      className="py-1 px-1 rounded-lg bg-slate-800 hover:bg-cyan-900/60 border border-slate-700 text-cyan-300 font-mono font-bold text-[10px] text-center transition cursor-pointer"
-                      title={`Cronometrista Carril ${l}`}
+            {/* Columna Derecha: Tarjeta de Inicio de Sesión */}
+            <div id="acceso" className="lg:col-span-5 flex justify-center lg:justify-end">
+              <div
+                className={`w-full max-w-[430px] rounded-3xl border p-7 sm:p-8 space-y-6 backdrop-blur-xl transition-colors ${
+                  isLight
+                    ? 'bg-[#ffffff]/95 border-[#bae6fd] shadow-[0_20px_60px_-15px_rgba(14,165,233,0.18)]'
+                    : 'bg-[#050d21]/95 border-sky-500/35 shadow-[0_0_60px_-15px_rgba(14,165,233,0.35)]'
+                }`}
+              >
+                <div className="space-y-1.5 text-center">
+                  <h2
+                    className={`text-2xl font-bold tracking-tight ${
+                      isLight ? 'text-[#0f172a]' : 'text-white'
+                    }`}
+                  >
+                    Iniciar Sesión
+                  </h2>
+                  <p className={`text-sm ${isLight ? 'text-[#64748b]' : 'text-slate-400'}`}>
+                    Accede a tu cuenta de {brandName}
+                  </p>
+                </div>
+
+                {sessionExpiredNotice && (
+                  <div
+                    role="status"
+                    className={`p-3.5 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+                      isLight
+                        ? 'bg-[#fffbeb] border-[#fcd34d] text-[#92400e]'
+                        : 'bg-amber-950/70 border-amber-700/70 text-amber-200'
+                    }`}
+                  >
+                    <ShieldAlert className={`w-4 h-4 shrink-0 ${isLight ? 'text-[#d97706]' : 'text-amber-400'}`} />
+                    <span>{sessionExpiredNotice}</span>
+                  </div>
+                )}
+
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className={`p-3.5 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+                      isLight
+                        ? 'bg-[#fff1f2] border-[#fda4af] text-[#9f1239]'
+                        : 'bg-rose-950/80 border-rose-800 text-rose-200'
+                    }`}
+                  >
+                    <ShieldAlert className={`w-4 h-4 shrink-0 ${isLight ? 'text-[#e11d48]' : 'text-rose-400'}`} />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="login-username"
+                      className={`block text-xs font-semibold mb-1.5 ${
+                        isLight ? 'text-[#334155]' : 'text-slate-300'
+                      }`}
                     >
-                      C{l}
-                    </button>
-                  );
-                })}
+                      Usuario
+                    </label>
+                    <input
+                      ref={usernameInputRef}
+                      id="login-username"
+                      type="text"
+                      required
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className={`w-full px-4 py-3 border rounded-xl text-sm focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors ${
+                        isLight
+                          ? 'bg-[#f8fafc] border-[#cbd5e1] text-[#0f172a] placeholder:text-[#94a3b8]'
+                          : 'bg-slate-900/80 border-slate-700/80 text-white placeholder:text-slate-500'
+                      }`}
+                      placeholder="Ingresa tu usuario"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-password"
+                      className={`block text-xs font-semibold mb-1.5 ${
+                        isLight ? 'text-[#334155]' : 'text-slate-300'
+                      }`}
+                    >
+                      Contraseña
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className={`w-full pl-4 pr-11 py-3 border rounded-xl text-sm focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors ${
+                          isLight
+                            ? 'bg-[#f8fafc] border-[#cbd5e1] text-[#0f172a] placeholder:text-[#94a3b8]'
+                            : 'bg-slate-900/80 border-slate-700/80 text-white placeholder:text-slate-500'
+                        }`}
+                        placeholder="••••••••"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                        className={`absolute right-3.5 top-1/2 -translate-y-1/2 cursor-pointer ${
+                          isLight
+                            ? 'text-[#64748b] hover:text-[#0f172a]'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <BlobButton
+                    type="submit"
+                    variant="primary"
+                    disabled={isSubmitting}
+                    className="w-full py-3.5 rounded-full font-bold text-sm shadow-lg shadow-sky-500/30 mt-2"
+                  >
+                    <span>{isSubmitting ? 'Verificando acceso...' : 'Iniciar Sesión'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </BlobButton>
+                </form>
+
+                <div
+                  className={`pt-4 border-t flex items-center justify-center gap-2 text-xs ${
+                    isLight
+                      ? 'border-[#e2e8f0] text-[#64748b]'
+                      : 'border-slate-800/80 text-slate-400'
+                  }`}
+                >
+                  <ShieldCheck className={`w-4 h-4 shrink-0 ${isLight ? 'text-[#059669]' : 'text-emerald-400'}`} />
+                  <span>Acceso cifrado por rol · Cierre automático por inactividad</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </section>
+      </main>
 
-        {/* Footer info */}
-        <div className="text-center text-xs text-slate-400 space-y-1">
-          <p>Base de datos: <strong className="text-slate-200">swimcontrol</strong> • PDO & MySQL</p>
-          <p className="text-[11px] text-slate-400">
-            Contraseña inicial de todos los usuarios: <span className="font-mono text-cyan-400">Natacion2026!</span>
+      {/* Pie discreto */}
+      <footer
+        aria-label="Pie de página"
+        className={`border-t py-4 px-4 sm:px-6 lg:px-8 transition-colors ${
+          isLight
+            ? 'border-[#e2e8f0] bg-[#ffffff]'
+            : 'border-slate-800/60 bg-[#030816]'
+        }`}
+      >
+        <div
+          className={`max-w-7xl mx-auto flex items-center justify-center text-center text-xs ${
+            isLight ? 'text-[#64748b]' : 'text-slate-500'
+          }`}
+        >
+          <p>
+            © 2026 <strong className={isLight ? 'text-[#0f172a]' : 'text-slate-300'}>{brandName}</strong> · Control de Competencias de Natación
           </p>
         </div>
-      </div>
+      </footer>
     </div>
   );
 };
